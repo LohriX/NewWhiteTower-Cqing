@@ -1,0 +1,65 @@
+{
+  "enabled": true,
+  "auto_local_on_budget": true,
+  "daily_call_budget": 80,
+  "daily_token_budget": 300000,
+  "daily_cost_budget_usd": 1.0,
+  "recent_message_limit": 6,
+  "providers": {
+    "primary": {
+      "base_url": "https://api.example.com/v1",
+      "label": "示例模型",
+      "protocol": "openai_chat",
+      "api_key_env": "PROJECT_PET_LLM_API_KEY",
+      "credential_target": "ProjectPet:default",
+      "timeout_seconds": 20,
+      "max_retries": 1,
+      "retry_backoff_seconds": 1.0,
+      "circuit_failure_threshold": 3,
+      "circuit_cooldown_seconds": 60,
+      "input_price_per_million": 0,
+      "output_price_per_million": 0,
+      "json_mode": true
+    }
+  },
+  "roles": {
+    "chat": {
+      "provider": "primary",
+      "model": "replace-with-chat-model",
+      "max_tokens": 320,
+      "temperature": 0.6,
+      "daily_call_budget": 30,
+      "daily_token_budget": 60000,
+      "daily_cost_budget_usd": 0.6
+    },
+    "reflect": {
+      "provider": "primary",
+      "model": "replace-with-chat-model",
+      "max_tokens": 1000,
+      "temperature": 0.4,
+      "daily_call_budget": 4,
+      "daily_token_budget": 4000,
+      "daily_cost_budget_usd": 0.1
+    },
+    "vision": {
+      "provider": "primary",
+      "model": "replace-with-vision-model",
+      "max_tokens": 400,
+      "temperature": 0.2,
+      "daily_call_budget": 50,
+      "daily_token_budget": 150000,
+      "daily_cost_budget_usd": 1.0
+    }
+  },
+  "proactive": {
+    "enabled": false,
+    "quiet_start_hour": 22,
+    "quiet_end_hour": 8,
+    "cooldown_minutes": 180,
+    "after_user_minutes": 30,
+    "daily_limit": 2,
+    "ignore_limit": 2,
+    "ignore_window_minutes": 30,
+    "mute_hours": 24
+  }
+}

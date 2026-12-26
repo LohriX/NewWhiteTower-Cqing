@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "sources": [
+    {
+      "name": "少数派",
+      "url": "https://sspai.com/feed"
+    },
+    {
+      "name": "阮一峰的网络日志",
+      "url": "https://www.ruanyifeng.com/blog/atom.xml"
+    }
+  ],
+  "cooldown_minutes": 30,
+  "max_reads_per_day": 16,
+  "max_items": 5,
+  "timeout_seconds": 20,
+  "max_bytes": 393216
+}

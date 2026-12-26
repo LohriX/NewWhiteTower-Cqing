@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "project-pet"
+version = "0.31.0"
+description = "Project Pet：具有四维内部状态、情绪惯性、自我连续性、后台用户画像、内心生活、每日自述、自主目标、情境学习、记忆回响、实时互动、主动社交邀请、用户活动感知、系统音频节拍跟随、媒体标题上下文、窗口文字与连续画面视觉、软注视跟随、心情驱动的身体节奏、屏幕与鼠标感知、窗口级活动感知、十二类自主行为与模型小愿望的桌面宠物（阶段 27）"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6-Essentials==6.12.1",
+    "qasync==0.28.0",
+    "httpx==0.28.1",
+    "numpy==1.26.4",
+    "soundcard==0.4.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "Pillow==13.0.0",
+]
+
+[project.scripts]
+project-pet = "project_pet.bootstrap:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

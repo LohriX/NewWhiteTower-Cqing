@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "level": "suggest",
+  "capabilities": {
+    "show_bubble": true,
+    "open_chat": false
+  },
+  "limits": {
+    "acts_per_hour": 6,
+    "acts_per_day": 20,
+    "undo_ttl_hours": 24
+  }
+}

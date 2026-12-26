@@ -1,0 +1,12 @@
+{
+  "enabled": false,
+  "topics": [
+    "人工智能",
+    "太空探索",
+    "动物"
+  ],
+  "cooldown_minutes": 120,
+  "max_searches_per_day": 4,
+  "max_results": 3,
+  "timeout_seconds": 15
+}

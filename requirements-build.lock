@@ -1,0 +1,7 @@
+# 仅 Windows 打包构建使用；安装到项目 .venv 后可运行 scripts\package.ps1。
+# 运行时依赖仍由 requirements.lock 锁定，不要求最终用户安装 PyInstaller。
+altgraph==0.17.5
+pefile==2024.8.26
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+pywin32-ctypes==0.2.3

@@ -1,0 +1,25 @@
+# 由 pip freeze 生成，适用于 Windows x64 + Python 3.12。
+# 包含运行时（含阶段 4 的 httpx）与测试/素材生成所需的精确版本。
+anyio==4.16.0
+cffi==2.1.1
+certifi==2026.11.20
+colorama==0.4.6
+h11==0.16.0
+httpcore==1.0.9
+httpx==0.28.1
+idna==3.22
+iniconfig==2.3.1
+numpy==1.26.4
+packaging==26.4
+pillow==13.0.0
+pluggy==1.7.0
+pycparser==3.12
+Pygments==2.21.0
+PySide6_Essentials==6.12.1
+pytest==9.2.0
+qasync==0.28.0
+setuptools==84.2.1
+shiboken6==6.12.1
+soundcard==0.4.4
+typing_extensions==4.16.0
+wheel==0.48.0

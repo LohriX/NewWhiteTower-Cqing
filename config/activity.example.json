@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "read_titles": true,
+  "comment": true,
+  "follow_audio": true,
+  "retain_days": 14,
+  "min_session_minutes": 15
+}
