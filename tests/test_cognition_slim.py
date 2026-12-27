@@ -35,9 +35,9 @@ def test_example_config_is_single_chat_provider_and_within_hard_limits() -> None
     # 示例配置里 chat 必选、reflect / vision 可选；都共用同一套 provider。
     assert list(config.roles) == [LLMRole.CHAT, LLMRole.REFLECT, LLMRole.VISION]
     assert config.total_daily_call_budget == 80
-    assert HARD_DAILY_CALL_BUDGET == 100
+    assert HARD_DAILY_CALL_BUDGET == 200
     assert config.total_daily_token_budget == 300_000
-    assert HARD_DAILY_TOKEN_BUDGET == 400_000
+    assert HARD_DAILY_TOKEN_BUDGET == 800_000
     assert config.total_daily_cost_budget_usd == pytest.approx(HARD_DAILY_COST_BUDGET_USD)
     assert config.role_for(LLMRole.CHAT).max_tokens <= HARD_MAX_OUTPUT_TOKENS
     assert config.role_for(LLMRole.REFLECT).daily_call_budget == REFLECT_DEFAULT_CALLS
@@ -107,7 +107,8 @@ def test_legacy_multi_provider_config_is_read_but_only_clamped_chat_provider_loa
     role = config.roles[LLMRole.CHAT]
     provider = config.providers["chosen"]
     assert role.model == "small-model"
-    assert role.max_tokens == HARD_MAX_OUTPUT_TOKENS == 400
+    assert role.max_tokens == 700 <= HARD_MAX_OUTPUT_TOKENS
+    assert HARD_MAX_OUTPUT_TOKENS == 2_000
     assert role.daily_call_budget == config.total_daily_call_budget == 90
     assert role.daily_token_budget == config.total_daily_token_budget == 150_000
     assert role.daily_cost_budget_usd == config.total_daily_cost_budget_usd == 1.0
@@ -143,11 +144,11 @@ def test_lower_custom_limits_are_respected_and_missing_or_disabled_is_local(tmp_
 
 def test_programmatic_config_cannot_exceed_hard_limits() -> None:
     with pytest.raises(ConfigurationError):
-        RoleConfig(provider="p", model="m", max_tokens=401)
+        RoleConfig(provider="p", model="m", max_tokens=2_001)
     with pytest.raises(ConfigurationError):
-        RoleConfig(provider="p", model="m", daily_call_budget=101)
+        RoleConfig(provider="p", model="m", daily_call_budget=201)
     with pytest.raises(ConfigurationError):
-        RoleConfig(provider="p", model="m", daily_token_budget=400_001)
+        RoleConfig(provider="p", model="m", daily_token_budget=800_001)
     with pytest.raises(ConfigurationError):
         ProviderConfig(base_url="https://api.example.com/v1", max_retries=2)
     with pytest.raises(ConfigurationError):

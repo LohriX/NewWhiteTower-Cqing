@@ -28,35 +28,55 @@ _AMBER = "#B7791F"
 _TEXT = "#1F2937"
 
 TAB_DECISION = 0
-TAB_SETTINGS = 1
+TAB_LIFE = 1
+TAB_RECORDS = 2
+TAB_SETTINGS = 3
 # 历史别名：原独立的「目标与成长」页签已并入「决策与成长」，两者指向同一页。
 TAB_GROWTH = TAB_DECISION
-# 历史别名：原独立的「使用手册」页签已并入「设置与帮助」，两者指向同一页。
+# 历史别名：上网与工坊并入「生活与探索」；记忆与日志并入「记忆与足迹」；
+# 手册与自改并入「设置与项目」。语义键仍可直达对应子页。
+TAB_WEB = TAB_LIFE
+TAB_WORKSHOP = TAB_LIFE
+TAB_MEMORY = TAB_RECORDS
+TAB_LOG = TAB_RECORDS
 TAB_MANUAL = TAB_SETTINGS
-TAB_MEMORY = 2
-TAB_LOG = 3
-TAB_WEB = 4
-TAB_WORKSHOP = 5
+TAB_SELFDEV = TAB_SETTINGS
 TAB_LABELS: tuple[str, ...] = (
     "决策与成长",
-    "设置与帮助",
-    "长期记忆",
-    "行动日志",
-    "上网搜索",
-    "生活工坊",
+    "生活与探索",
+    "记忆与足迹",
+    "设置与项目",
 )
 TAB_KEYS: dict[str, int] = {
     "decision": TAB_DECISION,
-    "settings": TAB_SETTINGS,
-    "memory": TAB_MEMORY,
-    "log": TAB_LOG,
+    "growth": TAB_DECISION,
+    "life": TAB_LIFE,
+    "workshop": TAB_LIFE,
     "web": TAB_WEB,
     "web_search": TAB_WEB,
-    "workshop": TAB_WORKSHOP,
-    # 历史别名：旧代码/冒烟脚本仍可能用 "growth" 选页，这里静默映射到决策页。
-    "growth": TAB_DECISION,
-    # 历史别名：旧代码/冒烟脚本仍可能用 "manual" 选页，这里静默映射到设置与帮助页。
+    "records": TAB_RECORDS,
+    "memory": TAB_RECORDS,
+    "log": TAB_RECORDS,
+    "settings": TAB_SETTINGS,
     "manual": TAB_MANUAL,
+    "selfdev": TAB_SELFDEV,
+    "settings_project": TAB_SETTINGS,
+}
+# 语义键 → (顶层页签序号, 工作区子页 key)。子页为 None 时只切顶层，保留上次停留的子页。
+TAB_ROUTES: dict[str, tuple[int, str | None]] = {
+    "decision": (TAB_DECISION, None),
+    "growth": (TAB_DECISION, None),
+    "life": (TAB_LIFE, None),
+    "workshop": (TAB_LIFE, "workshop"),
+    "web": (TAB_LIFE, "web"),
+    "web_search": (TAB_LIFE, "web"),
+    "records": (TAB_RECORDS, None),
+    "memory": (TAB_RECORDS, "memory"),
+    "log": (TAB_RECORDS, "log"),
+    "settings": (TAB_SETTINGS, "settings"),
+    "manual": (TAB_SETTINGS, "settings"),
+    "selfdev": (TAB_SETTINGS, "selfdev"),
+    "settings_project": (TAB_SETTINGS, None),
 }
 
 _MEMORY_KIND_COLORS = {

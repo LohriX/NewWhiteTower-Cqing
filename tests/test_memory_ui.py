@@ -99,8 +99,9 @@ def test_memory_tab_cards_search_controls_and_two_click_delete(
     window = InspectorWindow()
     window.set_snapshot(snapshot)
     qapp.processEvents()
-    assert window.tabs.count() == 6 and window.tabs.tabText(2) == "长期记忆"
-    window.tabs.setCurrentIndex(2)
+    assert window.tabs.count() == 4 and window.tabs.tabText(2) == "记忆与足迹"
+    window.select_tab("memory")
+    assert window._records_workspace.current_key == "memory"
     assert window.memory_input.text() == "茶"
     assert "搜索「茶」 · 命中 1 条生效记忆" in window._memory_hint.text()
     assert "生效 2 条 / 历史替代 1 条" in window._memory_count_label.text()

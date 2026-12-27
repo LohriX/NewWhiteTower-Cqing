@@ -67,11 +67,17 @@ def test_web_config_defaults_off_and_example_is_valid(tmp_path: Path) -> None:
     assert config.enabled is True
     assert [source.host for source in config.sources] == [
         "sspai.com",
-        "www.ruanyifeng.com",
+        "pansci.asia",
+        "www.douban.com",
+        "www.ifanr.com",
+        "www.solidot.org",
+        "www.gcores.com",
+        "www.artforum.com.cn",
+        "www.chinanews.com.cn",
     ]
     assert config.timeout_seconds == 20.0
     assert config.cooldown_minutes == 30
-    assert config.max_reads_per_day == 16
+    assert config.max_reads_per_day == 24
 
     disabled = tmp_path / "web.json"
     disabled.write_text(
@@ -391,17 +397,26 @@ class _ZeroCursor(random.Random):
     def randrange(self, start: int, stop: int | None = None, step: int = 1) -> int:
         return int(start)
 
+    def choice(self, seq):
+        return seq[0]
+
 
 class _FlakyBySourceFeedClient:
     def __init__(self, failing: set[str]) -> None:
         self.calls: list[str] = []
         self.failing = set(failing)
+        self._rounds: dict[str, int] = {}
 
     async def fetch(self, source: FeedSource) -> tuple[FeedItem, ...]:
         self.calls.append(source.name)
         if source.name in self.failing:
             raise WebFetchError("订阅源请求超时", code="connect_timeout")
-        return (FeedItem(title=f"来自{source.name}的标题", summary="摘要"),)
+        rounds = self._rounds.get(source.name, 0) + 1
+        self._rounds[source.name] = rounds
+        return (
+            FeedItem(title=f"来自{source.name}的第 {rounds} 条标题", summary="摘要"),
+            FeedItem(title=f"来自{source.name}的第 {rounds} 条备用标题", summary="备用摘要"),
+        )
 
 
 def test_failed_source_fails_over_once_then_backs_off(tmp_path: Path) -> None:
@@ -430,15 +445,125 @@ def test_failed_source_fails_over_once_then_backs_off(tmp_path: Path) -> None:
     clock.now += timedelta(minutes=30)
     second = asyncio.run(service.maybe_browse())
     assert second is not None and second.source == "好源"
-    assert fake.calls == ["坏源", "好源", "好源"]
+    assert fake.calls == ["坏源", "好源", "坏源", "好源"]
 
-    # 再轮转到坏源时只多试一次，连续第二次失败后自己的退避窗口翻倍。
+    # 再轮转到坏源时仍然先试一次，连续第三次失败后自己的退避窗口翻倍。
     clock.now += timedelta(minutes=30)
     third = asyncio.run(service.maybe_browse())
     assert third is not None and third.source == "好源"
-    assert fake.calls == ["坏源", "好源", "好源", "坏源", "好源"]
-    assert service._source_skip_until[bad.url] == clock.now + timedelta(minutes=30)
+    assert fake.calls == ["坏源", "好源", "坏源", "好源", "坏源", "好源"]
+    assert service._source_skip_until[bad.url] == clock.now + timedelta(minutes=60)
     assert service.reads_today == 3
+
+
+def test_reading_skips_seen_titles_and_never_repeats_when_all_are_seen(tmp_path: Path) -> None:
+    clock = FakeClock()
+    built = boot_engine(tmp_path, clock, with_autonomy=False)
+    source = _source("书源", "books.example.com")
+
+    class _TwoItems:
+        async def fetch(self, source: FeedSource) -> tuple[FeedItem, ...]:
+            return (
+                FeedItem(title="同一篇旧闻", summary="摘要一"),
+                FeedItem(title="第二篇新文章", summary="摘要二"),
+            )
+
+    config = _config(source, cooldown_minutes=30, max_reads_per_day=3)
+    service = WebReadingService(
+        built.state,
+        config,
+        clock=clock,
+        rng=_ZeroCursor(0),
+        fetcher=_TwoItems(),
+    )
+    first = asyncio.run(service.maybe_browse())
+    assert first is not None and first.title == "同一篇旧闻"
+
+    clock.now += timedelta(minutes=30)
+    second = asyncio.run(service.maybe_browse())
+    assert second is not None and second.title == "第二篇新文章"
+
+    clock.now += timedelta(minutes=30)
+    assert asyncio.run(service.maybe_browse()) is None
+    assert service.reads_today == 3
+    web_reads = [
+        entry.metadata["title"]
+        for entry in built.state.recent_history(20)
+        if entry.kind == "web_read"
+    ]
+    assert web_reads == ["第二篇新文章", "同一篇旧闻"]
+    failed = next(
+        entry for entry in built.state.recent_history(20) if entry.kind == "web_read_failed"
+    )
+    assert failed.metadata["reason"] == "no_unseen_items"
+    assert failed.metadata["attempted_sources"] == ["书源"]
+
+
+def test_seen_source_fails_over_to_fresh_source_after_restart(tmp_path: Path) -> None:
+    clock = FakeClock()
+    built = boot_engine(tmp_path, clock, with_autonomy=False)
+    stale, fresh = _source("旧源", "old.example.com"), _source("新源", "new.example.com")
+
+    class _BySource:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        async def fetch(self, source: FeedSource) -> tuple[FeedItem, ...]:
+            self.calls.append(source.name)
+            if source.name == "旧源":
+                return (FeedItem(title="已经看过的文章", summary="旧摘要"),)
+            return (
+                FeedItem(title="全新文章", summary="新摘要"),
+                FeedItem(title="另一篇新文章", summary="另一段摘要"),
+            )
+
+    fetcher = _BySource()
+    first_service = WebReadingService(
+        built.state,
+        _config(stale, cooldown_minutes=30, max_reads_per_day=2),
+        clock=clock,
+        rng=_ZeroCursor(0),
+        fetcher=fetcher,
+    )
+    first = asyncio.run(first_service.maybe_browse())
+    assert first is not None and first.title == "已经看过的文章"
+
+    clock.now += timedelta(minutes=30)
+    restarted = WebReadingService(
+        built.state,
+        _config(stale, fresh, cooldown_minutes=30, max_reads_per_day=3),
+        clock=clock,
+        rng=_ZeroCursor(0),
+        fetcher=fetcher,
+    )
+    second = asyncio.run(restarted.maybe_browse())
+    assert second is not None and second.source == "新源"
+    assert second.title in {"全新文章", "另一篇新文章"}
+    assert fetcher.calls == ["旧源", "旧源", "新源"]
+    event = next(entry for entry in built.state.recent_history(20) if entry.kind == "web_read")
+    assert event.metadata["fresh_item_count"] == 2
+    assert event.metadata["stale_sources"] == ["旧源"]
+
+
+def test_reading_tries_up_to_four_sources_before_giving_up(tmp_path: Path) -> None:
+    clock = FakeClock()
+    built = boot_engine(tmp_path, clock, with_autonomy=False)
+    bad1, bad2, bad3 = (
+        _source("坏一", "bad1.example.com"),
+        _source("坏二", "bad2.example.com"),
+        _source("坏三", "bad3.example.com"),
+    )
+    good = _source("好源", "good.example.com")
+    config = _config(bad1, bad2, bad3, good, cooldown_minutes=30, max_reads_per_day=1)
+    fake = _FlakyBySourceFeedClient({"坏一", "坏二", "坏三"})
+    service = WebReadingService(
+        built.state, config, clock=clock, rng=_ZeroCursor(0), fetcher=fake
+    )
+    reading = asyncio.run(service.maybe_browse())
+    assert reading is not None and reading.source == "好源"
+    assert fake.calls == ["坏一", "坏二", "坏三", "好源"]
+    event = next(entry for entry in built.state.recent_history(20) if entry.kind == "web_read")
+    assert event.metadata["failed_sources"] == ["坏一", "坏二", "坏三"]
 
 
 def test_scheduler_runs_reading_and_search_without_forcing_or_overlap() -> None:

@@ -16,6 +16,7 @@ from project_pet.environment.search import (
     make_curiosity_query,
 )
 from project_pet.memory.models import MemoryDraft, MemoryKind
+from project_pet.memory.retrieval import normalize_for_compare
 from project_pet.memory.service import MemoryService
 from project_pet.state.service import PetStateService, utc_now
 from project_pet.workshop.engine import (
@@ -30,6 +31,7 @@ from project_pet.workshop.engine import (
     seed_for,
 )
 from project_pet.workshop.models import (
+    ROOM_SLOT_LABELS,
     Artifact,
     InterestThread,
     RoomItem,
@@ -628,3 +630,71 @@ class WorkshopService:
             total_activities=self._repo.count_activities(),
             total_artifacts=self._repo.count_artifacts(),
         )
+
+    def prompt_block(self, *, limit: int = 1600) -> str:
+        """供聊天上下文使用的工坊自述块：只读本机真实记录，不调用模型或网络。"""
+
+        snapshot = self.snapshot()
+        if not snapshot.has_data:
+            return ""
+        lines = [
+            "【它自己的生活工坊（本机真实记录，不是角色扮演）】",
+            "下面是它自己最近在工坊里的兴趣、作品和房间陈设。用户问起时可以自然回答；"
+            "只依据这些记录，不要编造没做过的事、没写过的内容或房间里没有的东西。",
+        ]
+        active = snapshot.active_thread
+        if active is not None:
+            lines.append(
+                f"当前最惦记的兴趣：{active.title}（{active.stage_label}，"
+                f"正在琢磨：{active.question or '还没有具体问题'}）"
+            )
+        others = [
+            thread.title
+            for thread in snapshot.threads
+            if thread.status is ThreadStatus.ACTIVE
+            and (active is None or thread.id != active.id)
+        ][:3]
+        if others:
+            lines.append("其他还在惦记的兴趣：" + "、".join(others))
+
+        grouped: dict[str, list[str]] = {}
+        seen_names: set[str] = set()
+        for item in snapshot.room_items:
+            key = normalize_for_compare(item.name)
+            if not key or key in seen_names:
+                continue
+            seen_names.add(key)
+            description = " ".join(item.description.split())
+            entry = item.name + (f"（{description[:36]}）" if description else "")
+            grouped.setdefault(str(item.slot), []).append(entry)
+        if grouped:
+            lines.append("小房间里的真实陈设（它自己的东西）：")
+            for slot in ("window", "desk", "shelf", "wall", "floor"):
+                entries = grouped.get(slot)
+                if entries:
+                    label = ROOM_SLOT_LABELS.get(slot, slot)
+                    lines.append(f"- {label}：" + "；".join(entries))
+
+        works: list[Artifact] = []
+        seen_titles: set[str] = set()
+        for artifact in snapshot.artifacts:
+            key = normalize_for_compare(artifact.title)
+            if key in seen_titles:
+                continue
+            seen_titles.add(key)
+            works.append(artifact)
+            if len(works) >= 4:
+                break
+        if works:
+            lines.append("最近做过的作品（它自己的创作，可以聊内容）：")
+            for artifact in works:
+                content = " / ".join(
+                    part.strip() for part in artifact.content.splitlines() if part.strip()
+                )
+                lines.append(
+                    f"- {artifact.kind_label}《{artifact.title}》：{content[:140]}"
+                )
+        text = "\n".join(lines)
+        if len(text) > limit:
+            return text[: max(1, limit - 1)] + "…"
+        return text

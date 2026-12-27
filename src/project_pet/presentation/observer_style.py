@@ -134,6 +134,31 @@ QTabBar::tab:selected {{
     border-bottom: 2px solid {ELECTRON_BLUE};
     font-weight: 600;
 }}
+QFrame#workspaceNav {{
+    background-color: #F5F8FC;
+    border: none;
+    border-bottom: 1px solid {_BORDER};
+}}
+QPushButton#workspaceSegment {{
+    background: transparent;
+    color: {_TEXT_MUTED};
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+QPushButton#workspaceSegment:hover {{
+    background-color: #EAF1FB;
+    color: #1D4ED8;
+    border-color: transparent;
+}}
+QPushButton#workspaceSegment:checked {{
+    background-color: #FFFFFF;
+    color: #1D4ED8;
+    border: 1px solid #D2E0F5;
+    font-weight: 600;
+}}
 QDialog#providerDialog QTabWidget::pane {{
     border: 1px solid {_BORDER_STRONG};
     border-radius: 0px 10px 10px 10px;

@@ -224,7 +224,11 @@ class OpenAICompatibleClient:
         elif circuit_open:
             reason = "模型服务暂时熔断 · 稍后再试"
         elif not budget_available:
-            reason = "今日模型预算已用完 · 保持本地模式"
+            if role is LLMRole.CHAT:
+                reason = "今日模型预算已用完 · 保持本地模式"
+            else:
+                label = ROLE_LABELS.get(role.value, role.value)
+                reason = f"今日{label}模型预算已用完 · 仅该角色保持本地运行"
         return RoleStatus(
             role=role,
             configured=True,

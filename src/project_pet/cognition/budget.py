@@ -18,6 +18,7 @@ from project_pet.cognition.models import (
     BudgetOverview,
     LLMRole,
     PromptMessage,
+    ROLE_LABELS,
     RoleUsageSummary,
     UsageTotals,
     utc_now,
@@ -80,7 +81,10 @@ class UsageLedger:
         self._config = config
         self._store = store
         self._clock = clock
-        self._budget_tripped_day: str | None = None
+        # 只有总预算或 chat 角色触顶才停止全部模型调用；reflect / vision
+        # 是可选的并行角色，它们各自触顶时只关闭自己，不能把聊天拖进本地模式。
+        self._global_tripped_day: str | None = None
+        self._role_tripped_days: dict[LLMRole, str] = {}
 
     def _now(self) -> datetime:
         value = self._clock()
@@ -108,6 +112,7 @@ class UsageLedger:
             usage.calls >= role_config.daily_call_budget
             or usage.total_tokens >= role_config.daily_token_budget
             or cost_exhausted
+            or self._role_tripped_today(role, now)
         )
         return RoleUsageSummary(
             role=role,
@@ -130,15 +135,36 @@ class UsageLedger:
     def _budget_day_key(self, now: datetime) -> str:
         return now.astimezone().date().isoformat()
 
-    def _budget_tripped_today(self, now: datetime) -> bool:
-        if self._budget_tripped_day == self._budget_day_key(now):
+    def _global_tripped_today(self, now: datetime) -> bool:
+        if self._global_tripped_day == self._budget_day_key(now):
             return True
-        self._budget_tripped_day = None
+        self._global_tripped_day = None
         return False
 
-    def _trip_budget(self, now: datetime, message: str) -> None:
+    def _role_tripped_today(self, role: LLMRole, now: datetime) -> bool:
+        if self._role_tripped_days.get(role) == self._budget_day_key(now):
+            return True
+        self._role_tripped_days.pop(role, None)
+        return False
+
+    @staticmethod
+    def _optional_role_message(role: LLMRole, kind: str) -> str:
+        label = ROLE_LABELS.get(role.value, role.value)
+        return f"今日{label}模型{kind}预算已用完，仅该角色保持本地运行。"
+
+    def _trip_budget(
+        self,
+        now: datetime,
+        message: str,
+        *,
+        role: LLMRole | None = None,
+    ) -> None:
         if self._config.auto_local_on_budget:
-            self._budget_tripped_day = self._budget_day_key(now)
+            day = self._budget_day_key(now)
+            if role in (None, LLMRole.CHAT):
+                self._global_tripped_day = day
+            else:
+                self._role_tripped_days[role] = day
             raise BudgetExceededError(message)
         raise BudgetExceededError(message.replace("，已自动切换到本地模式", ""))
 
@@ -173,11 +199,12 @@ class UsageLedger:
         chat_exhausted = any(
             item.role is LLMRole.CHAT and item.exhausted for item in summaries
         )
-        tripped = self._budget_tripped_today(moment)
+        tripped = self._global_tripped_today(moment)
+        chat_tripped = self._role_tripped_today(LLMRole.CHAT, moment)
         local_only = bool(
             self._config.enabled
             and self._config.auto_local_on_budget
-            and (global_exhausted or chat_exhausted or tripped)
+            and (global_exhausted or chat_exhausted or tripped or chat_tripped)
         )
         return BudgetOverview(
             calls=usage.calls,
@@ -253,13 +280,20 @@ class UsageLedger:
         start, end = local_day_bounds(now)
         role_usage = self._store.usage_between(start, end, role=role.value)
         total_usage = self._store.usage_between(start, end)
+        if role not in (LLMRole.CHAT,) and self._role_tripped_today(role, now):
+            raise BudgetExceededError(self._optional_role_message(role, "额度"))
         total_calls = self._config.total_daily_call_budget
         total_tokens = self._config.total_daily_token_budget
         total_cost = self._config.total_daily_cost_budget_usd
         if total_usage.calls + 1 > total_calls:
             self._trip_budget(now, "今日模型调用总预算已用完，已自动切换到本地模式。")
         if role_usage.calls + 1 > role_config.daily_call_budget:
-            self._trip_budget(now, "今日模型调用次数预算已用完，已自动切换到本地模式。")
+            message = (
+                "今日模型调用次数预算已用完，已自动切换到本地模式。"
+                if role is LLMRole.CHAT
+                else self._optional_role_message(role, "调用次数")
+            )
+            self._trip_budget(now, message, role=role)
         prompt_estimate = sum(estimate_message_tokens(message) for message in messages) + 16
         total_remaining = total_tokens - total_usage.total_tokens - prompt_estimate
         if total_remaining < 1:
@@ -268,7 +302,12 @@ class UsageLedger:
             role_config.daily_token_budget - role_usage.total_tokens - prompt_estimate
         )
         if remaining_tokens < 1:
-            self._trip_budget(now, "今日模型 Token 预算已用完，已自动切换到本地模式。")
+            message = (
+                "今日模型 Token 预算已用完，已自动切换到本地模式。"
+                if role is LLMRole.CHAT
+                else self._optional_role_message(role, " Token ")
+            )
+            self._trip_budget(now, message, role=role)
         requested_output = role_config.max_tokens if max_tokens is None else max_tokens
         if (
             isinstance(requested_output, bool)
@@ -283,5 +322,10 @@ class UsageLedger:
         if total_usage.cost_usd + worst_case_cost > total_cost + 1e-12:
             self._trip_budget(now, "今日模型费用总预算已用完，已自动切换到本地模式。")
         if role_usage.cost_usd + worst_case_cost > role_config.daily_cost_budget_usd + 1e-12:
-            self._trip_budget(now, "今日模型费用预算已用完，已自动切换到本地模式。")
+            message = (
+                "今日模型费用预算已用完，已自动切换到本地模式。"
+                if role is LLMRole.CHAT
+                else self._optional_role_message(role, "费用")
+            )
+            self._trip_budget(now, message, role=role)
         return BudgetPlan(prompt_estimate=prompt_estimate, output_cap=output_cap)

@@ -32,6 +32,7 @@ from project_pet.infrastructure.db import Database
 from project_pet.infrastructure.memory_repository import SQLiteMemoryRepository
 from project_pet.infrastructure.serialization import decode_json, require_time, utc_iso
 from project_pet.infrastructure.selfhood_repository import SQLiteSelfhoodRepository
+from project_pet.infrastructure.selfdev_repository import SQLiteSelfDevRepository
 from project_pet.infrastructure.workshop_repository import SQLiteWorkshopRepository
 from project_pet.infrastructure.web_impression_repository import SQLiteWebImpressionRepository
 
@@ -54,6 +55,7 @@ class SQLiteStateStore:
         self.web_impressions = SQLiteWebImpressionRepository(self._connection)
         self.selfhood = SQLiteSelfhoodRepository(self._connection)
         self.workshop = SQLiteWorkshopRepository(self._connection)
+        self.selfdev = SQLiteSelfDevRepository(self._connection)
 
     @property
     def path(self) -> Path:

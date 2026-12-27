@@ -15,6 +15,7 @@ from project_pet.application.workshop import WorkshopService
 from project_pet.infrastructure.paths import default_pet_dir
 from project_pet.memory.service import MemoryService
 from project_pet.presentation.animation import load_animation_set
+from project_pet.presentation.observer_window import TAB_WORKSHOP
 from project_pet.presentation.pet_window import PetWindow
 
 
@@ -75,6 +76,13 @@ def test_runtime_runs_workshop_on_behavior_completion_and_web_reading(
         assert first.total_artifacts == 1
         assert first.artifacts[0].in_room is True
         assert any(entry.kind == "workshop_activity" for entry in state.recent_history(30))
+
+        # 用户点气泡上的“看作品”时，直接打开观察窗的生活工坊页签。
+        runtime._on_bubble_action("works")
+        inspector = runtime.window_lifecycle._inspector_window
+        assert inspector is not None
+        assert inspector.tabs.currentIndex() == TAB_WORKSHOP
+        inspector.close()
 
         # 没做成的行为也要留下记录，但不能凭空生成作品。
         runtime.autonomy = _FakeAutonomy(

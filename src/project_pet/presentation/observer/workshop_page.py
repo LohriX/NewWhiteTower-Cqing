@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QScrollArea,
     QSizePolicy,
     QVBoxLayout,
@@ -71,6 +72,18 @@ def _pill(text: str, *, foreground: str = _BLUE, background: str = "#EEF4FF") ->
 def _short(text: str, limit: int) -> str:
     cleaned = " ".join(str(text).split())
     return cleaned if len(cleaned) <= limit else cleaned[: max(1, limit - 1)] + "…"
+
+
+def _preview_text(text: str, limit: int = 46) -> str:
+    """折叠状态下只留一行摘要；后续还有内容或首行过长时用省略号提示。"""
+
+    lines = [" ".join(line.split()) for line in str(text).splitlines() if line.strip()]
+    if not lines:
+        return "（没有正文）"
+    first = lines[0]
+    if len(lines) > 1 or len(first) > limit:
+        return first[: max(1, limit - 1)] + "…"
+    return first
 
 
 class PixelArtWidget(QWidget):
@@ -290,6 +303,10 @@ class WorkshopPage(QWidget):
         self._thread_cards: list[QFrame] = []
         self._activity_cards: list[QFrame] = []
         self._artifact_cards: list[QFrame] = []
+        self._artifact_toggles: list[QPushButton] = []
+        self._artifact_bodies: list[QWidget] = []
+        self._artifact_previews: list[QLabel] = []
+        self._artifact_metas: list[QLabel] = []
         self._pixel_widgets: list[PixelArtWidget] = []
         self._status_label: QLabel | None = None
         self._room_canvas: RoomCanvas | None = None
@@ -323,6 +340,18 @@ class WorkshopPage(QWidget):
         return tuple(self._artifact_cards)
 
     @property
+    def artifact_toggles(self) -> tuple[QPushButton, ...]:
+        return tuple(self._artifact_toggles)
+
+    @property
+    def artifact_bodies(self) -> tuple[QWidget, ...]:
+        return tuple(self._artifact_bodies)
+
+    @property
+    def artifact_previews(self) -> tuple[QLabel, ...]:
+        return tuple(self._artifact_previews)
+
+    @property
     def pixel_widgets(self) -> tuple[PixelArtWidget, ...]:
         return tuple(self._pixel_widgets)
 
@@ -350,6 +379,10 @@ class WorkshopPage(QWidget):
         self._thread_cards = []
         self._activity_cards = []
         self._artifact_cards = []
+        self._artifact_toggles = []
+        self._artifact_bodies = []
+        self._artifact_previews = []
+        self._artifact_metas = []
         self._pixel_widgets = []
         self._status_label = None
         self._room_canvas = None
@@ -362,10 +395,11 @@ class WorkshopPage(QWidget):
 
     def _build(self, workshop: WorkshopSnapshot) -> None:
         self._build_status(workshop)
+        # 作品是它自己的“成果”，放在最前面，打开页签就能看到全文。
+        self._build_artifacts(workshop)
         self._build_room(workshop)
         self._build_threads(workshop)
         self._build_activities(workshop)
-        self._build_artifacts(workshop)
         self._body.addStretch(1)
 
     def _build_status(self, workshop: WorkshopSnapshot) -> None:
@@ -414,6 +448,15 @@ class WorkshopPage(QWidget):
             )
             for note in thread.notes[-2:]:
                 layout.addWidget(_plain(f"· {note}", "muted", wrap=True))
+        if workshop.artifacts:
+            latest = workshop.artifacts[0]
+            layout.addWidget(
+                _plain(
+                    f"最新作品：{latest.kind_label}《{latest.title}》 · 点开下面「作品收藏」的「展开正文」看全文",
+                    "strong",
+                    wrap=True,
+                )
+            )
         self._body.addWidget(card)
 
     def _build_room(self, workshop: WorkshopSnapshot) -> None:
@@ -507,7 +550,7 @@ class WorkshopPage(QWidget):
         header = QHBoxLayout()
         header.addWidget(_label("作品收藏", "section"))
         header.addStretch(1)
-        header.addWidget(_label(f"共 {workshop.total_artifacts} 件", "tiny"))
+        header.addWidget(_label(f"共 {workshop.total_artifacts} 件 · 正文默认折叠", "tiny"))
         self._body.addLayout(header)
         if not workshop.artifacts:
             self._body.addWidget(_plain("还没有作品。等它下一次自己玩、做东西或做实验，就会把成果收进这里。", "muted", wrap=True))
@@ -523,27 +566,68 @@ class WorkshopPage(QWidget):
             top.addStretch(1)
             if artifact.in_room:
                 top.addWidget(_pill("已摆进房间", foreground=_GREEN, background="#EDF8F4"))
+            toggle = QPushButton("展开正文 ▾")
+            toggle.setCheckable(True)
+            toggle.setCursor(Qt.CursorShape.PointingHandCursor)
+            toggle.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            toggle.setStyleSheet(
+                "QPushButton { color: #2457A6; background: transparent; "
+                "border: 1px solid #C7D7F2; border-radius: 8px; padding: 2px 8px; "
+                "font-size: 11px; font-weight: 500; }"
+                "QPushButton:hover { background: #EEF4FF; }"
+                "QPushButton:checked { color: #1F3F73; background: #E4EDFF; }"
+            )
+            top.addWidget(toggle)
             layout.addLayout(top)
+
+            preview = _plain(_preview_text(artifact.content), "muted")
+            preview.setToolTip("展开正文后查看完整内容")
+            layout.addWidget(preview)
+
+            body: QWidget
             if artifact.kind is ArtifactKind.PIXEL_ART:
                 pattern = artifact.details.get("pattern")
                 palette = artifact.details.get("palette")
                 if isinstance(pattern, (list, tuple)) and isinstance(palette, (list, tuple)):
-                    row = QHBoxLayout()
+                    body = QWidget(card)
+                    row = QHBoxLayout(body)
+                    row.setContentsMargins(0, 0, 0, 0)
+                    row.setSpacing(10)
                     pixel = PixelArtWidget(pattern, palette)
                     self._pixel_widgets.append(pixel)
                     row.addWidget(pixel)
                     text = _plain(artifact.content, "body", wrap=True)
                     row.addWidget(text, 1)
-                    layout.addLayout(row)
                 else:
-                    layout.addWidget(_plain(artifact.content, "body", wrap=True))
+                    body = _plain(artifact.content, "body", wrap=True)
             else:
-                layout.addWidget(_plain(_short(artifact.content, 260), "body", wrap=True))
-            layout.addWidget(
-                _plain(
-                    f"{_local_datetime(artifact.created_at)} · {artifact.kind_label}",
-                    "tiny",
-                )
+                body = _plain(artifact.content, "body", wrap=True)
+            body.setVisible(False)
+            layout.addWidget(body)
+            meta = _plain(
+                f"{_local_datetime(artifact.created_at)} · {artifact.kind_label}",
+                "tiny",
             )
+            meta.setVisible(False)
+            layout.addWidget(meta)
+
+            def _toggle(
+                checked: bool,
+                *,
+                _body: QWidget = body,
+                _preview: QLabel = preview,
+                _meta: QLabel = meta,
+                _toggle_button: QPushButton = toggle,
+            ) -> None:
+                _body.setVisible(checked)
+                _meta.setVisible(checked)
+                _preview.setVisible(not checked)
+                _toggle_button.setText("收起正文 ▴" if checked else "展开正文 ▾")
+
+            toggle.toggled.connect(_toggle)
             self._artifact_cards.append(card)
+            self._artifact_toggles.append(toggle)
+            self._artifact_bodies.append(body)
+            self._artifact_previews.append(preview)
+            self._artifact_metas.append(meta)
             self._body.addWidget(card)

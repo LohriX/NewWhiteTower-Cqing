@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QFrame, QLabel, QProgressBar, QScrol
 from _helpers import FakeClock, boot_engine, make_world, tick_for
 
 from project_pet.application.inspector import ContextStatView, InspectorService
+from project_pet.application.settings import CognitionSettingsView
 from project_pet.application.agency import AgencyService
 from project_pet.autonomy.models import Behavior
 from project_pet.cognition.models import ChatMessage, MessageKind, MessageRole
@@ -21,10 +22,15 @@ from project_pet.presentation.observer_window import (
     TAB_DECISION,
     TAB_GROWTH,
     TAB_KEYS,
+    TAB_LIFE,
     TAB_LOG,
     TAB_MANUAL,
+    TAB_MEMORY,
+    TAB_RECORDS,
+    TAB_SELFDEV,
     TAB_SETTINGS,
     TAB_WEB,
+    TAB_WORKSHOP,
     InspectorWindow,
     event_category,
 )
@@ -50,15 +56,19 @@ def test_window_renders_live_state_goal_decision_and_sidebar(
     qapp.processEvents()
     assert window.isVisible()
     assert window.snapshot is snapshot
-    assert window.tabs.count() == 6
-    assert [window.tabs.tabText(i) for i in range(6)] == [
+    assert window.tabs.count() == 4
+    assert [window.tabs.tabText(i) for i in range(4)] == [
         "决策与成长",
-        "设置与帮助",
-        "长期记忆",
-        "行动日志",
-        "上网搜索",
-        "生活工坊",
+        "生活与探索",
+        "记忆与足迹",
+        "设置与项目",
     ]
+    assert window._life_workspace.page_keys == ("workshop", "web")
+    assert window._records_workspace.page_keys == ("memory", "log")
+    assert window._settings_project_workspace.page_keys == ("settings", "selfdev")
+    assert window._life_workspace.current_key == "workshop"
+    assert window._records_workspace.current_key == "memory"
+    assert window._settings_project_workspace.current_key == "settings"
     assert window.snapshot.memory_overview is None and window.snapshot.memories == ()
     assert window.windowTitle() == "Project Pet · 思维与行动"
     assert "自主生活中 · 正在观察四周" == window._status_badge.text()
@@ -193,19 +203,41 @@ def test_select_tab_keeps_growth_alias_and_rejects_unknown(
     window.select_tab("decision")
     assert window.tabs.currentIndex() == TAB_DECISION
     window.select_tab("log")
-    assert window.tabs.currentIndex() == TAB_LOG == 3
+    assert window.tabs.currentIndex() == TAB_LOG == TAB_RECORDS == 2
+    assert window._records_workspace.current_key == "log"
     window.select_tab("web")
-    assert window.tabs.currentIndex() == TAB_WEB == 4
+    assert window.tabs.currentIndex() == TAB_WEB == TAB_LIFE == 1
+    assert window._life_workspace.current_key == "web"
     window.select_tab("web_search")
-    assert window.tabs.currentIndex() == TAB_WEB == 4
-    # "manual" 是历史别名：并入「设置与帮助」后仍可用，落在第 2 个页签。
-    assert TAB_MANUAL == TAB_SETTINGS == 1
-    assert TAB_KEYS["manual"] == 1 and TAB_KEYS["settings"] == 1
+    assert window.tabs.currentIndex() == TAB_WEB == TAB_LIFE == 1
+    assert window._life_workspace.current_key == "web"
+    window.select_tab("workshop")
+    assert window.tabs.currentIndex() == TAB_WORKSHOP == TAB_LIFE == 1
+    assert window._life_workspace.current_key == "workshop"
+    window.select_tab("memory")
+    assert window.tabs.currentIndex() == TAB_MEMORY == TAB_RECORDS == 2
+    assert window._records_workspace.current_key == "memory"
+    # "manual" 是历史别名：并入「设置与帮助」后仍可用，落在「设置与项目」页。
+    assert TAB_MANUAL == TAB_SETTINGS == 3
+    assert TAB_KEYS["manual"] == 3 and TAB_KEYS["settings"] == 3
     assert TAB_KEYS["growth"] == TAB_DECISION == TAB_GROWTH == 0
     window.select_tab("manual")
-    assert window.tabs.currentIndex() == TAB_MANUAL == 1
+    assert window.tabs.currentIndex() == TAB_MANUAL == 3
+    assert window._settings_project_workspace.current_key == "settings"
     window.select_tab("settings")
-    assert window.tabs.currentIndex() == TAB_SETTINGS == 1
+    assert window.tabs.currentIndex() == TAB_SETTINGS == 3
+    assert window._settings_project_workspace.current_key == "settings"
+    window.select_tab("selfdev")
+    assert window.tabs.currentIndex() == TAB_SELFDEV == TAB_SETTINGS == 3
+    assert window._settings_project_workspace.current_key == "selfdev"
+    # 旧版顶层序号 4/5/6 仍能跳转到对应的新工作区子页。
+    window.select_tab(4)
+    assert window.tabs.currentIndex() == TAB_LIFE and window._life_workspace.current_key == "web"
+    window.select_tab(5)
+    assert window.tabs.currentIndex() == TAB_LIFE and window._life_workspace.current_key == "workshop"
+    window.select_tab(6)
+    assert window.tabs.currentIndex() == TAB_SETTINGS
+    assert window._settings_project_workspace.current_key == "selfdev"
     try:
         window.select_tab("nope")
         raise AssertionError("未知页签应抛 ValueError")
@@ -227,6 +259,49 @@ def test_select_tab_keeps_growth_alias_and_rejects_unknown(
     store.close()
 
 
+def test_workspace_segments_switch_pages_and_keep_original_widgets(
+    qapp: QApplication, tmp_path: Path
+) -> None:
+    store, _state, engine, _clock, snapshot = _live_snapshot(tmp_path)
+    window = InspectorWindow()
+    window.set_snapshot(snapshot)
+    qapp.processEvents()
+    life = window._life_workspace
+    records = window._records_workspace
+    project = window._settings_project_workspace
+
+    life.buttons["web"].click()
+    qapp.processEvents()
+    assert window.tabs.currentIndex() == TAB_LIFE == 1
+    assert life.current_key == "web"
+    assert life.buttons["web"].isChecked() and not life.buttons["workshop"].isChecked()
+    assert life.pages["workshop"] is window._workshop_page
+    assert life.pages["web"] is window._web_page
+
+    records.buttons["log"].click()
+    qapp.processEvents()
+    assert window.tabs.currentIndex() == TAB_RECORDS == 2
+    assert records.current_key == "log"
+    assert window._log_page._log_visited is True
+    assert records.pages["memory"] is window._memory_page
+
+    project.buttons["selfdev"].click()
+    qapp.processEvents()
+    assert window.tabs.currentIndex() == TAB_SETTINGS == 3
+    assert project.current_key == "selfdev"
+    assert project.pages["selfdev"] is window._selfdev_page
+    assert project.pages["settings"] is window._settings_help_page
+
+    # 回到顶层工作区时保留上次停留的子页，不会重建页面。
+    window.select_tab("life")
+    assert window.tabs.currentIndex() == TAB_LIFE and life.current_key == "web"
+    assert window._web_page is life.pages["web"]
+
+    window.close()
+    engine.prepare_shutdown()
+    store.close()
+
+
 def test_settings_help_page_merges_settings_above_manual_in_one_scroll_area(
     qapp: QApplication, tmp_path: Path
 ) -> None:
@@ -236,8 +311,9 @@ def test_settings_help_page_merges_settings_above_manual_in_one_scroll_area(
     qapp.processEvents()
 
     # 合并页仍是单个 QScrollArea：设置区块 → 分隔线 → 六步手册。
-    page = window.tabs.widget(1)
-    assert page is window._settings_help_page
+    page = window._settings_help_page
+    assert window._settings_project_workspace.pages["settings"] is page
+    assert window._settings_project_workspace.current_key == "settings"
     assert isinstance(page, QScrollArea)
     content = page.widget()
     layout = content.layout()
@@ -262,6 +338,7 @@ def test_settings_help_page_merges_settings_above_manual_in_one_scroll_area(
         "_settings_provider_model",
         "_settings_budget",
         "_settings_usage",
+        "_settings_roles_usage",
         "_export_usage_button",
         "_shortcut_button",
     ):
@@ -285,6 +362,20 @@ def test_settings_help_page_merges_settings_above_manual_in_one_scroll_area(
     qapp.processEvents()
     assert window._settings_config_label.text().startswith("配置文件：")
     assert window._settings_usage.text() != ""
+    window._settings_page.refresh(
+        CognitionSettingsView(
+            usage_text="今日用量：调用 26/80 次",
+            roles_usage_text="角色用量（各自配额）：\n对话：8/30 次 · 8578/60000 tokens · 可用\n反思：18/24 次 · 28166/30000 tokens · 已用完",
+        )
+    )
+    qapp.processEvents()
+    assert "总计" not in window._settings_usage.text()
+    assert window._settings_roles_usage.text() == (
+        "角色用量（各自配额）：\n"
+        "对话：8/30 次 · 8578/60000 tokens · 可用\n"
+        "反思：18/24 次 · 28166/30000 tokens · 已用完"
+    )
+    assert window._settings_roles_usage.isVisibleTo(window._settings_page)
 
     window.close()
     engine.prepare_shutdown()

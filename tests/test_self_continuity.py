@@ -226,6 +226,41 @@ def test_audio_and_media_context_enter_chat_prompt(tmp_path: Path) -> None:
     boot.store.close()
 
 
+def test_workshop_snapshot_enters_chat_prompt_with_room_and_works(tmp_path: Path) -> None:
+    clock = FakeClock()
+    boot = boot_engine(tmp_path, clock, with_autonomy=False)
+    memory = MemoryService(boot.state, boot.store.memory, clock=clock)
+    workshop_text = (
+        "【它自己的生活工坊（本机真实记录，不是角色扮演）】\n"
+        "- 窗台：小窗；窗台小盆栽（一盆慢慢长高的绿植，叶子朝着光。）\n"
+        "- 小诗《深海热泉》：在光照不到的地方，水压把时间压得很慢。"
+    )
+    service = CognitionService(
+        boot.state,
+        memory,
+        None,
+        boot.store.cognition,
+        None,  # type: ignore[arg-type]
+        config=CognitionConfig.disabled(),
+        clock=clock,
+        workshop_provider=lambda: workshop_text,
+    )
+    message = ChatMessage(
+        id=7,
+        role=MessageRole.USER,
+        kind=MessageKind.CHAT,
+        content="你窗台的小盆栽里是什么呀？",
+        created_at=clock.now,
+    )
+    prompt = service._chat_prompt(message, clock.now)
+    system = prompt[0].content
+    assert "【它自己的生活工坊（本机真实记录，不是角色扮演）】" in system
+    assert "窗台小盆栽（一盆慢慢长高的绿植，叶子朝着光。）" in system
+    assert "小诗《深海热泉》" in system and "水压把时间压得很慢" in system
+    assert len(system) <= 5200
+    boot.store.close()
+
+
 def test_social_bid_waits_for_social_need_presence_and_cooldown(tmp_path: Path) -> None:
     clock = FakeClock()
     boot = boot_engine(tmp_path, clock, with_autonomy=False)

@@ -25,11 +25,12 @@ from project_pet.cognition.models import LLMRole
 from project_pet.infrastructure.paths import user_data_dir
 
 # 硬性护栏：配置文件中的单日上限不能超过这里；需要更高必须改代码。
-HARD_DAILY_CALL_BUDGET = 100
-HARD_DAILY_TOKEN_BUDGET = 400_000
+HARD_DAILY_CALL_BUDGET = 200
+HARD_DAILY_TOKEN_BUDGET = 800_000
 # 用户可以把单日上限调到 1 美元；超过这个数必须改代码，避免误配烧钱。
 HARD_DAILY_COST_BUDGET_USD = 1.00
-HARD_MAX_OUTPUT_TOKENS = 400
+# 普通对话仍由配置限制在 400 tokens；受控自改提案需要较大的 JSON 补丁输出。
+HARD_MAX_OUTPUT_TOKENS = 2_000
 HARD_MAX_RETRIES = 1
 HARD_RECENT_MESSAGES = 6
 

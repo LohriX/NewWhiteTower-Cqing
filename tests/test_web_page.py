@@ -163,7 +163,8 @@ def test_web_page_renders_queries_summaries_failures_and_plain_text(
     window.select_tab("web")
     qapp.processEvents()
 
-    assert window.tabs.currentIndex() == TAB_WEB == 4
+    assert window.tabs.currentIndex() == TAB_WEB == 1
+    assert window._life_workspace.current_key == "web"
     page = window._web_page
     assert page.status_label is not None
     assert "订阅阅读 已开启 · 今日已读 1 次（最多 16 次）" in page.status_label.text()

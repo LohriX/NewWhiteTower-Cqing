@@ -29,6 +29,7 @@ from project_pet.memory.service import MemoryService
 from project_pet.presentation.observer_window import (
     TAB_DECISION,
     TAB_GROWTH,
+    TAB_LIFE,
     TAB_LOG,
     TAB_MANUAL,
     TAB_MEMORY,
@@ -247,6 +248,7 @@ def run(
 
             view.select_tab("manual")
             assert view.tabs.currentIndex() == TAB_MANUAL
+            assert view._settings_project_workspace.current_key == "settings"
             assert len(view.manual_steps) == 6
             assert any("每日硬上限" in label.text() for step in view.manual_steps for label in step.findChildren(type(view._settings_config_label)))
             await screenshot("observer-manual.png")
@@ -275,7 +277,8 @@ def run(
             }
 
             view.select_tab("web")
-            assert view.tabs.currentIndex() == TAB_WEB == 4
+            assert view.tabs.currentIndex() == TAB_WEB == TAB_LIFE == 1
+            assert view._life_workspace.current_key == "web"
             assert view.snapshot is not None and view.snapshot.web_status is not None
             assert view._web_page.status_label is not None
             assert "固定搜索" in view._web_page.status_label.text()

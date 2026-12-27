@@ -1270,7 +1270,7 @@ def _experiment(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> 
         boredom_delta=0.02,
         explorations_delta=1,
         artifacts_delta=1,
-        spoken_line=f"刚刚在「{thread.title}」里做完一次小实验，把报告放到书桌上了。",
+        spoken_line=f"刚刚在「{thread.title}」里做完一次小实验，报告写好了，点「看作品」就能看到全文。",
     )
 
 
@@ -1311,7 +1311,7 @@ def _study(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Activ
         boredom_delta=0.05,
         explorations_delta=1,
         artifacts_delta=1,
-        spoken_line=f"刚刚在「{thread.title}」里记下一条新笔记，把问题往前推了一点。",
+        spoken_line=f"刚刚在「{thread.title}」里记下一条新笔记，点「看作品」就能看到全文。",
     )
 
 
@@ -1407,7 +1407,7 @@ def _play(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Activi
         boredom_delta=0.04,
         explorations_delta=1,
         artifacts_delta=1,
-        spoken_line=f"刚刚自己玩了一局，{_short(summary, 36)} 把记录收进书架了。",
+        spoken_line=f"刚刚自己玩了一局，{_short(summary, 36)}，点「看作品」就能看到记录。",
     )
 
 
@@ -1481,7 +1481,10 @@ def _create(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Acti
     category = thread.category
     if "像素" in title_text or category == "艺术":
         kind = ArtifactKind.PIXEL_ART
-    elif "诗" in title_text or category == "文学":
+    elif "诗" in title_text:
+        # 线索本身就在琢磨诗，就别再随机长成故事。
+        kind = ArtifactKind.POEM
+    elif category == "文学":
         kind = rng.choice((ArtifactKind.POEM, ArtifactKind.STORY))
     elif "旋律" in title_text or category == "音乐":
         kind = ArtifactKind.MELODY
@@ -1530,7 +1533,7 @@ def _create(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Acti
         boredom_delta=0.03,
         explorations_delta=1,
         artifacts_delta=1,
-        spoken_line=f"刚刚在「{thread.title}」里做了{kind_label}《{artifact_title}》，已经摆进房间了。",
+        spoken_line=f"刚刚在「{thread.title}」里做了{kind_label}《{artifact_title}》，点「看作品」就能看到全文。",
     )
 
 
@@ -1633,7 +1636,7 @@ def _revisit(
         revisits_delta=1,
         artifacts_delta=1,
         revisit_after_minutes=1440,
-        spoken_line=f"刚刚翻出以前的收藏，又看了一遍，写了几行新的想法。",
+        spoken_line=f"刚刚翻出以前的收藏，又看了一遍，写了几行新的想法，点「看作品」就能看到全文。",
     )
 
 

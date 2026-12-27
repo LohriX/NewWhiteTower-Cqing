@@ -38,6 +38,7 @@ from project_pet.application.workshop import WorkshopSnapshot
 from project_pet.cognition.models import ChatMessage
 from project_pet.domain.agency import AgencySnapshot
 from project_pet.domain.models import ActivityLogEntry, InternalState, SelfDay, UserSignal
+from project_pet.domain.selfdev import SelfDevProposal
 from project_pet.memory.models import (
     Memory,
     MemoryDeletionSchedule,
@@ -234,6 +235,10 @@ class InspectorSnapshot:
     life_context: LifeContext | None = None
     # 生活工坊：兴趣轨迹、最近活动、作品收藏与自己的小房间。
     workshop: WorkshopSnapshot | None = None
+    # 自改工坊：聊天触发的待确认提案；只有用户点“应用”后才会进入隔离测试。
+    selfdev_proposals: tuple[SelfDevProposal, ...] = ()
+    selfdev_status: str = ""
+    selfdev_notice: str = ""
 
 
 class InspectorService:

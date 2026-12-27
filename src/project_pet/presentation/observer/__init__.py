@@ -1,4 +1,4 @@
-"""观察窗的拆分实现：共享小部件、侧栏卡片、五个页签与主窗口。"""
+"""观察窗的拆分实现：共享小部件、侧栏卡片、四个工作区与主窗口。"""
 
 from __future__ import annotations
 
@@ -15,9 +15,13 @@ from project_pet.presentation.observer.common import (
     TAB_GROWTH,
     TAB_KEYS,
     TAB_LABELS,
+    TAB_LIFE,
     TAB_LOG,
     TAB_MANUAL,
     TAB_MEMORY,
+    TAB_RECORDS,
+    TAB_ROUTES,
+    TAB_SELFDEV,
     TAB_SETTINGS,
     TAB_WEB,
     TAB_WORKSHOP,
@@ -30,7 +34,9 @@ from project_pet.presentation.observer.manual_page import ManualPage, ManualSect
 from project_pet.presentation.observer.memory_page import MemoryPage
 from project_pet.presentation.observer.settings_help_page import SettingsHelpPage
 from project_pet.presentation.observer.settings_page import SettingsPage, SettingsSection
+from project_pet.presentation.observer.selfdev_page import SelfDevPage
 from project_pet.presentation.observer.web_page import WebPage
+from project_pet.presentation.observer.workspace_page import WorkspacePage
 from project_pet.presentation.observer.workshop_page import (
     PixelArtWidget,
     RoomCanvas,
@@ -44,9 +50,13 @@ __all__ = [
     "TAB_GROWTH",
     "TAB_KEYS",
     "TAB_LABELS",
+    "TAB_LIFE",
     "TAB_LOG",
     "TAB_MANUAL",
     "TAB_MEMORY",
+    "TAB_RECORDS",
+    "TAB_ROUTES",
+    "TAB_SELFDEV",
     "TAB_SETTINGS",
     "TAB_WEB",
     "TAB_WORKSHOP",
@@ -64,9 +74,11 @@ __all__ = [
     "SettingsHelpPage",
     "SettingsPage",
     "SettingsSection",
+    "SelfDevPage",
     "StateCard",
     "UserActivityCard",
     "WebPage",
+    "WorkspacePage",
     "WorkshopPage",
     "PixelArtWidget",
     "RoomCanvas",

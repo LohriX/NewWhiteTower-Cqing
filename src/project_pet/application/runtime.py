@@ -53,6 +53,7 @@ from project_pet.application.self_model import SelfModelService
 from project_pet.application.solitude import SolitudeThinker
 from project_pet.application.user_portrait import UserPortraitService
 from project_pet.application.social_bids import SocialBidController
+from project_pet.application.selfdev import SelfDevService
 from project_pet.application.user_activity import UserActivityService
 from project_pet.application.web_autonomy import WebAutonomyScheduler
 from project_pet.application.web_impressions import WebImpressionService
@@ -69,6 +70,7 @@ from project_pet.cognition.config import cognition_config_path
 from project_pet.cognition.service import CognitionService
 from project_pet.domain.agency import AgencyCapability
 from project_pet.domain.models import Activity, SelfDay, describe_state
+from project_pet.domain.selfdev import ProposalStatus, SelfDevProposal
 from project_pet.environment.activity import read_user_activity
 from project_pet.environment.world import WorldView
 from project_pet.memory.service import MemoryService
@@ -146,6 +148,7 @@ class PetRuntime:
         web_search: WebSearchService | None = None,
         web_impressions: WebImpressionService | None = None,
         workshop: WorkshopService | None = None,
+        selfdev: SelfDevService | None = None,
         persona: PersonaService | None = None,
         companion: CompanionService | None = None,
         world_probe: Callable[[], WorldView] | None = None,
@@ -341,6 +344,10 @@ class PetRuntime:
         self.web_search = web_search
         self.web_impressions = web_impressions
         self.workshop = workshop
+        self.selfdev = selfdev
+        self._selfdev_tasks: set[asyncio.Task[object]] = set()
+        self._selfdev_applying: set[int] = set()
+        self._selfdev_notice = ""
         self.web_mood = WebMoodGate(
             lambda: self.state.current,
             affect_provider=(
@@ -440,7 +447,7 @@ class PetRuntime:
                 refresh_views=True
             ),
             on_chat_turn_delivered=lambda: self.window_lifecycle.note_delivered(),
-            on_user_message=self.portrait.note_user_message,
+            on_user_message=self._on_user_message,
             is_finished=lambda: self._finished,
         )
         self.window_lifecycle = WindowLifecycle(
@@ -459,6 +466,9 @@ class PetRuntime:
             note_leave=self.leave_note,
             behavior_feedback=self.submit_behavior_feedback,
             companion_action=self._on_companion_action,
+            selfdev_apply=self._request_selfdev_apply,
+            selfdev_reject=self.reject_selfdev_proposal,
+            selfdev_revert=self.revert_selfdev_proposal,
         )
         if self.agency is not None:
             self.agency.register(
@@ -579,6 +589,17 @@ class PetRuntime:
             user_activity=(
                 None if self.user_activity is None else self.user_activity.snapshot()
             ),
+            selfdev_proposals=(
+                ()
+                if self.selfdev is None
+                else self.selfdev.list_proposals(limit=20)
+            ),
+            selfdev_status=(
+                "自改工坊未接入。"
+                if self.selfdev is None
+                else self.selfdev.status_text
+            ),
+            selfdev_notice=self._selfdev_notice,
         )
 
     def _settings_snapshot(self) -> CognitionSettingsView:
@@ -1107,7 +1128,12 @@ class PetRuntime:
             elif outcome.get("goal_completed"):
                 self._maybe_speak(self._pick_line(GOAL_DONE_LINES), force=True)
             elif workshop_outcome is not None and workshop_outcome.spoken_line:
-                self._maybe_speak(workshop_outcome.spoken_line)
+                actions = (
+                    (("works", "看作品"),)
+                    if workshop_outcome.artifact is not None
+                    else None
+                )
+                self._maybe_speak(workshop_outcome.spoken_line, actions=actions)
         active = self.autonomy.active
         if active is None:
             self._spoken_behavior_started_at = None
@@ -1378,11 +1404,150 @@ class PetRuntime:
             return
         logger.debug("忽略未知的互动动作：%s", key)
 
+    # ------------------------------------------------------------------ 自改工坊（聊天提案，用户确认后才应用）
+
+    def _on_user_message(self, text: str) -> None:
+        """记录用户消息；明确的改项目请求另行生成待确认提案，不阻塞聊天回复。"""
+
+        try:
+            self.portrait.note_user_message(text)
+        except Exception:
+            logger.exception("记录用户画像消息失败；不影响聊天")
+        service = self.selfdev
+        if service is None or not service.accepts_chat(text):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        task = loop.create_task(service.maybe_propose(text), name="pet-selfdev-proposal")
+        self._selfdev_tasks.add(task)
+        task.add_done_callback(self._on_selfdev_proposal_done)
+        self._selfdev_notice = "正在把你的改动想法整理成提案草稿…"
+        self._refresh_inspector()
+
+    def _on_selfdev_proposal_done(self, task: asyncio.Task[object]) -> None:
+        self._selfdev_tasks.discard(task)
+        if task.cancelled():
+            return
+        proposal: SelfDevProposal | None = None
+        try:
+            result = task.result()
+            proposal = result if isinstance(result, SelfDevProposal) else None
+        except Exception:
+            logger.exception("自改提案后台任务异常结束")
+        if proposal is not None:
+            self._selfdev_notice = f"新提案 #{proposal.id}《{proposal.title}》等你确认。"
+            self._maybe_speak(
+                "我把你刚才说的改动整理成了一份提案，到观察窗「自改工坊」看看差异再决定。",
+                force=False,
+                seconds=8.0,
+                actions=(("selfdev", "看提案"),),
+            )
+        else:
+            self._selfdev_notice = "这次没有形成可用的提案；项目文件没有被改动。"
+        self._refresh_inspector()
+
+    def _request_selfdev_apply(self, proposal_id: int) -> bool:
+        """观察窗点“应用”后的入口；测试在后台线程跑，期间不阻塞桌面。"""
+
+        service = self.selfdev
+        if service is None or not service.available:
+            return False
+        if proposal_id in self._selfdev_applying:
+            return False
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            result = service.apply(proposal_id)
+            return result is not None
+        self._selfdev_applying.add(proposal_id)
+        self._selfdev_notice = (
+            f"正在隔离副本测试提案 #{proposal_id}… 测试通过前不会改真实文件。"
+        )
+        self._refresh_inspector()
+        task = loop.create_task(
+            asyncio.to_thread(service.apply, proposal_id),
+            name=f"pet-selfdev-apply-{proposal_id}",
+        )
+        self._selfdev_tasks.add(task)
+
+        def on_done(finished: asyncio.Task[object], pid: int = proposal_id) -> None:
+            self._selfdev_tasks.discard(finished)
+            self._selfdev_applying.discard(pid)
+            if finished.cancelled():
+                return
+            result: SelfDevProposal | None = None
+            try:
+                value = finished.result()
+                result = value if isinstance(value, SelfDevProposal) else None
+            except Exception:
+                logger.exception("应用自改提案的后台任务异常结束")
+            if result is not None and result.status is ProposalStatus.APPLIED:
+                self._selfdev_notice = (
+                    f"提案 #{pid}《{result.title}》已应用，隔离测试全部通过；可随时撤销。"
+                )
+                self._maybe_speak(
+                    "刚才的改动通过了全部测试并写回来了。不放心的话可以到自改工坊撤销。",
+                    force=False,
+                    seconds=7.0,
+                )
+            elif result is not None:
+                self._selfdev_notice = (
+                    f"提案 #{pid} 未应用：{result.error or '隔离测试未通过'}；真实文件保持原样。"
+                )
+            else:
+                self._selfdev_notice = f"提案 #{pid} 未能应用；真实文件保持原样。"
+            self._refresh_inspector()
+
+        task.add_done_callback(on_done)
+        return True
+
+    def reject_selfdev_proposal(self, proposal_id: int) -> bool:
+        service = self.selfdev
+        if service is None:
+            return False
+        try:
+            result = service.reject(proposal_id)
+        except Exception:
+            logger.exception("放弃自改提案失败")
+            return False
+        ok = result is not None and result.status is ProposalStatus.REJECTED
+        if ok:
+            self._selfdev_notice = f"已放弃提案 #{proposal_id}，项目文件保持原样。"
+        self._refresh_inspector()
+        return ok
+
+    def revert_selfdev_proposal(self, proposal_id: int) -> bool:
+        service = self.selfdev
+        if service is None:
+            return False
+        try:
+            result = service.revert(proposal_id)
+        except Exception:
+            logger.exception("撤销自改提案失败")
+            return False
+        ok = result is not None and result.status is ProposalStatus.REVERTED
+        if ok:
+            self._selfdev_notice = f"已撤销提案 #{proposal_id}，原文件已恢复。"
+        elif result is not None and result.error:
+            self._selfdev_notice = f"没能撤销提案 #{proposal_id}：{result.error}"
+        self._refresh_inspector()
+        return ok
+
     def _on_bubble_action(self, key: str) -> None:
         """气泡快捷按钮：本地即时回应；“聊两句”才打开聊天窗。"""
 
         rps_reply: CompanionReply | None = None
-        if isinstance(key, str) and key.startswith("rps_"):
+        if key == "works":
+            # 用户主动点“看作品”才打开观察窗，并直接落到生活工坊页签。
+            self.open_inspector(tab="workshop")
+            handled = True
+        elif key == "selfdev":
+            # 用户主动点“看提案”才打开观察窗，并直接落到自改工坊页签。
+            self.open_inspector(tab="selfdev")
+            handled = True
+        elif isinstance(key, str) and key.startswith("rps_"):
             rps_reply = self.companion.play_rps(key)
             if rps_reply is None:
                 return
@@ -1582,6 +1747,12 @@ class PetRuntime:
             await self.cognition_scheduler.shutdown()
             await self.self_life.shutdown()
             await self.web_autonomy.shutdown()
+            pending_selfdev = list(self._selfdev_tasks)
+            for task in pending_selfdev:
+                if not task.done():
+                    task.cancel()
+            if pending_selfdev:
+                await asyncio.gather(*pending_selfdev, return_exceptions=True)
             if self._audio_close is not None:
                 try:
                     self._audio_close()

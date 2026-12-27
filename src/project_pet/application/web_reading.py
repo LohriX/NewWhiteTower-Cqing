@@ -23,6 +23,7 @@ from project_pet.application.web_interest import (
 )
 from project_pet.application.web_impressions import ImpressionRecorder
 from project_pet.domain.models import ActivityLogEntry
+from project_pet.memory.retrieval import normalize_for_compare
 from project_pet.environment.article import (
     ArticleClient,
     ArticleFetcher,
@@ -41,7 +42,8 @@ from project_pet.state.service import PetStateService, utc_now
 logger = logging.getLogger(__name__)
 
 _ATTEMPT_KINDS = frozenset({"web_read", "web_read_failed"})
-_MAX_SOURCE_ATTEMPTS = 2
+_MAX_SOURCE_ATTEMPTS = 4
+_SEEN_HISTORY_LIMIT = 240
 _FAILURE_BACKOFF_MINUTES = (15, 30, 60, 120, 360)
 
 
@@ -107,6 +109,7 @@ class WebReadingService:
         self._source_cursor: int | None = None
         self._source_failures: dict[str, int] = {}
         self._source_skip_until: dict[str, datetime] = {}
+        self._seen_title_keys: set[str] = set()
 
     @property
     def config(self) -> WebAccessConfig:
@@ -195,6 +198,51 @@ class WebReadingService:
         if self._config.sources and self._source_cursor is not None:
             self._source_cursor = (self._source_cursor + 1) % len(self._config.sources)
 
+    def _rotate_after(self, source: FeedSource) -> None:
+        """下一次从刚读成的源之后开始，避免健康源因前一个源失败而连读两次。"""
+
+        try:
+            index = self._config.sources.index(source)
+        except ValueError:
+            self._advance_cursor()
+            return
+        self._source_cursor = (index + 1) % len(self._config.sources)
+
+    def _recent_seen_titles(self) -> set[str]:
+        """从既有阅读日志和本次进程内已读记录汇总归一化标题，重启后仍然去重。"""
+
+        seen = set(self._seen_title_keys)
+        try:
+            entries = self._state.recent_events_by_kinds(
+                ("web_read",), limit=_SEEN_HISTORY_LIMIT
+            )
+        except Exception:
+            logger.exception("读取近期订阅标题失败；至少使用本次进程内已读记录")
+            return seen
+        for entry in entries:
+            title = entry.metadata.get("title") if isinstance(entry.metadata, dict) else None
+            if isinstance(title, str) and title.strip():
+                key = normalize_for_compare(title)
+                if key:
+                    seen.add(key)
+        return seen
+
+    @staticmethod
+    def _fresh_items(
+        items: tuple[FeedItem, ...], seen: set[str]
+    ) -> tuple[FeedItem, ...]:
+        """过滤已读标题与同源内重复标题；标题是纯文本，不会执行任何内容。"""
+
+        fresh: list[FeedItem] = []
+        local: set[str] = set()
+        for item in items:
+            key = normalize_for_compare(item.title)
+            if not key or key in seen or key in local:
+                continue
+            local.add(key)
+            fresh.append(item)
+        return tuple(fresh)
+
     def _mark_source_failure(self, source: FeedSource, moment: datetime) -> None:
         failures = self._source_failures.get(source.url, 0) + 1
         self._source_failures[source.url] = failures
@@ -238,11 +286,16 @@ class WebReadingService:
         self._last_attempt_at = moment
         self._reads_today += 1
         items: tuple[FeedItem, ...] = ()
+        seen = self._recent_seen_titles()
+        fresh_items: tuple[FeedItem, ...] = ()
         errors: list[tuple[FeedSource, str, str]] = []
+        stale_sources: list[FeedSource] = []
         succeeded = False
         source = ready[0]
+        last_attempted = ready[0]
         for candidate in ready[:_MAX_SOURCE_ATTEMPTS]:
             source = candidate
+            last_attempted = candidate
             try:
                 items = await self._fetcher.fetch(candidate)
             except asyncio.CancelledError:
@@ -260,38 +313,49 @@ class WebReadingService:
                 errors.append((candidate, "unexpected_error", "unexpected_error"))
                 continue
             self._mark_source_success(candidate)
+            fresh_items = self._fresh_items(items, seen)
+            if not fresh_items:
+                # 这个源还能连上，但拿到的条目最近都看过；不记成源故障，换下一个源。
+                stale_sources.append(candidate)
+                continue
             succeeded = True
             break
-        self._advance_cursor()
+        self._rotate_after(source if succeeded else last_attempted)
         if not succeeded:
-            first_source, reason, code = errors[0]
-            if code == "unexpected_error":
-                message = f"想自己上网看看「{first_source.name}」，这次出了点意外"
-                safe_reason = "unexpected_error"
-            else:
-                tried = f"，试了 {len(errors)} 个源" if len(errors) > 1 else ""
-                message = f"想自己上网看看「{first_source.name}」{tried}，这次没读成：{reason}"
-                safe_reason = reason
-            self._record(
-                "web_read_failed",
-                message,
-                {
+            if errors:
+                first_source, reason, code = errors[0]
+                if code == "unexpected_error":
+                    message = f"想自己上网看看「{first_source.name}」，这次出了点意外"
+                    safe_reason = "unexpected_error"
+                else:
+                    tried = f"，试了 {len(errors)} 个源" if len(errors) > 1 else ""
+                    message = (
+                        f"想自己上网看看「{first_source.name}」{tried}，这次没读成：{reason}"
+                    )
+                    safe_reason = reason
+                metadata: dict[str, object] = {
                     "source": first_source.name,
                     "host": first_source.host,
                     "reason": safe_reason,
                     "reason_code": code,
                     "attempted_sources": [item[0].name for item in errors],
-                },
-            )
+                }
+                if stale_sources:
+                    metadata["stale_sources"] = [item.name for item in stale_sources]
+            else:
+                tried = f"，试了 {len(stale_sources)} 个源" if len(stale_sources) > 1 else ""
+                message = f"想自己上网看看「{source.name}」{tried}，这次没有读到新内容"
+                metadata = {
+                    "source": source.name,
+                    "host": source.host,
+                    "reason": "no_unseen_items",
+                    "reason_code": "no_unseen_items",
+                    "attempted_sources": [item.name for item in stale_sources],
+                }
+            self._record("web_read_failed", message, metadata)
             return None
-        if not items:
-            self._record(
-                "web_read_failed",
-                f"想自己上网看看「{source.name}」，这次没有读到内容",
-                {"source": source.name, "host": source.host, "reason": "empty_feed"},
-            )
-            return None
-        item = self._rng.choice(items)
+        item = self._rng.choice(fresh_items)
+        self._seen_title_keys.add(normalize_for_compare(item.title))
         interest = await maybe_read_article(
             self._state.current,
             item,
@@ -329,10 +393,13 @@ class WebReadingService:
             "summary": reading.summary,
             "item_count": len(items),
             "summary_chars": len(reading.summary),
+            "fresh_item_count": len(fresh_items),
             **interest_metadata(interest),
         }
         if errors:
             metadata["failed_sources"] = [item[0].name for item in errors]
+        if stale_sources:
+            metadata["stale_sources"] = [item.name for item in stale_sources]
         event = self._record(
             "web_read",
             (

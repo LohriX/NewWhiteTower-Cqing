@@ -225,6 +225,9 @@ class SettingsSection(QWidget):
         budget_layout.addWidget(self._settings_budget)
         self._settings_usage = _label("", "accent", wrap=True)
         budget_layout.addWidget(self._settings_usage)
+        self._settings_roles_usage = _label("", "muted", wrap=True)
+        self._settings_roles_usage.setTextFormat(Qt.TextFormat.PlainText)
+        budget_layout.addWidget(self._settings_roles_usage)
         self._settings_proactive = _label("", "muted", wrap=True)
         budget_layout.addWidget(self._settings_proactive)
         export_row = QHBoxLayout()
@@ -337,6 +340,8 @@ class SettingsSection(QWidget):
         self._settings_request_policy.setText(view.request_policy_text)
         self._settings_budget.setText(view.budget_text)
         self._settings_usage.setText(view.usage_text or "今日无云端用量；本地自主运行不消耗 Token。")
+        self._settings_roles_usage.setText(view.roles_usage_text)
+        self._settings_roles_usage.setVisible(bool(view.roles_usage_text))
         self._settings_proactive.setText(view.proactive_text)
         self._export_usage_button.setEnabled(bool(view.usage_text))
         notice = view.notice

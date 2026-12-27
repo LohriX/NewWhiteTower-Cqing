@@ -60,6 +60,9 @@ class WindowLifecycle:
         note_leave: Callable[[object], bool] | None = None,
         behavior_feedback: Callable[[object, object], bool] | None = None,
         companion_action: Callable[[str], None] | None = None,
+        selfdev_apply: Callable[[int], bool] | None = None,
+        selfdev_reject: Callable[[int], bool] | None = None,
+        selfdev_revert: Callable[[int], bool] | None = None,
     ) -> None:
         self.window, self.tray, self.state = window, tray, state
         self.cognition = cognition
@@ -72,6 +75,9 @@ class WindowLifecycle:
         self.note_leave = note_leave
         self.behavior_feedback = behavior_feedback
         self.companion_action = companion_action
+        self.selfdev_apply = selfdev_apply
+        self.selfdev_reject = selfdev_reject
+        self.selfdev_revert = selfdev_revert
         self._inspector_snapshot = inspector_snapshot
         self._on_chat_unread = on_chat_unread
         self._inspector_window: InspectorWindow | None = None
@@ -137,6 +143,12 @@ class WindowLifecycle:
                 self._inspector_window.behavior_feedback_requested.connect(
                     self.behavior_feedback
                 )
+            if self.selfdev_apply is not None:
+                self._inspector_window.selfdev_apply_requested.connect(self.selfdev_apply)
+            if self.selfdev_reject is not None:
+                self._inspector_window.selfdev_reject_requested.connect(self.selfdev_reject)
+            if self.selfdev_revert is not None:
+                self._inspector_window.selfdev_revert_requested.connect(self.selfdev_revert)
         self._inspector_window.show_inspector(self._inspector_snapshot())
         if tab:
             self._inspector_window.select_tab(tab)

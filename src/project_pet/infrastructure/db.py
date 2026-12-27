@@ -814,6 +814,37 @@ MIGRATIONS: tuple[Migration, ...] = (
             """,
         ),
     ),
+    Migration(
+        version=20,
+        name="selfdev_proposals",
+        statements=(
+            # 聊天触发的代码改动只先落成提案；用户在观察窗确认后，执行器才会在隔离副本尝试。
+            """
+            CREATE TABLE selfdev_proposals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_message TEXT NOT NULL,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                rationale TEXT NOT NULL,
+                diff TEXT NOT NULL,
+                changes_json TEXT NOT NULL,
+                status TEXT NOT NULL
+                    CHECK (status IN ('proposed', 'applying', 'applied',
+                                      'rejected', 'failed', 'reverted')),
+                created_at TEXT NOT NULL,
+                decided_at TEXT,
+                applied_at TEXT,
+                test_output TEXT NOT NULL DEFAULT '',
+                backup_dir TEXT NOT NULL DEFAULT '',
+                error TEXT NOT NULL DEFAULT ''
+            )
+            """,
+            """
+            CREATE INDEX idx_selfdev_proposals_created
+            ON selfdev_proposals (created_at DESC, id DESC)
+            """,
+        ),
+    ),
 )
 
 

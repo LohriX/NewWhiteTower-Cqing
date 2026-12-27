@@ -1,4 +1,4 @@
-"""观察窗主窗口：组装标题、侧栏与五个页签，并把快照刷新转交给各页签。"""
+"""观察窗主窗口：组装标题、侧栏与四个工作区，并把快照刷新转交给各子页。"""
 
 from __future__ import annotations
 
@@ -29,8 +29,12 @@ from .common import (
     TAB_DECISION,
     TAB_KEYS,
     TAB_LABELS,
+    TAB_LIFE,
     TAB_LOG,
     TAB_MEMORY,
+    TAB_RECORDS,
+    TAB_ROUTES,
+    TAB_SELFDEV,
     TAB_SETTINGS,
     TAB_WEB,
     TAB_WORKSHOP,
@@ -40,8 +44,10 @@ from .common import (
 from .decisions_page import DecisionPage
 from .log_page import LogPage
 from .memory_page import MemoryPage
+from .selfdev_page import SelfDevPage
 from .settings_help_page import SettingsHelpPage
 from .web_page import WebPage
+from .workspace_page import WorkspacePage
 from .workshop_page import WorkshopPage
 
 
@@ -64,6 +70,9 @@ class InspectorWindow(QWidget):
     persona_save_requested = Signal(str)
     note_leave_requested = Signal(str)
     behavior_feedback_requested = Signal(str, str)
+    selfdev_apply_requested = Signal(int)
+    selfdev_reject_requested = Signal(int)
+    selfdev_revert_requested = Signal(int)
 
     def __init__(self, *, icon: QIcon | None = None) -> None:
         super().__init__(None, Qt.WindowType.Window)
@@ -115,6 +124,7 @@ class InspectorWindow(QWidget):
             self._log_page,
             self._web_page,
             self._workshop_page,
+            self._selfdev_page,
         )
 
     def _build_header(self) -> QHBoxLayout:
@@ -179,20 +189,52 @@ class InspectorWindow(QWidget):
         self.tabs.setElideMode(Qt.TextElideMode.ElideRight)
         self._decision_page = DecisionPage(self)
         self.tabs.addTab(self._decision_page, TAB_LABELS[TAB_DECISION])
+
+        # 生活与探索：生活工坊 + 上网搜索，两个页面原样保留，只收进同一个工作区。
+        self._workshop_page = WorkshopPage()
+        self._web_page = WebPage()
+        self._life_workspace = WorkspacePage("lifeWorkspace")
+        self._life_workspace.add_page("workshop", "生活工坊", self._workshop_page)
+        self._life_workspace.add_page("web", "上网搜索", self._web_page)
+        self._life_workspace.select("workshop")
+        self.tabs.addTab(self._life_workspace, TAB_LABELS[TAB_LIFE])
+
+        # 记忆与足迹：长期记忆 + 行动日志。
+        self._memory_page = MemoryPage(self)
+        self._log_page = LogPage()
+        self._records_workspace = WorkspacePage("recordsWorkspace")
+        self._records_workspace.add_page("memory", "长期记忆", self._memory_page)
+        self._records_workspace.add_page("log", "行动日志", self._log_page)
+        self._records_workspace.select("memory")
+        self.tabs.addTab(self._records_workspace, TAB_LABELS[TAB_RECORDS])
+
+        # 设置与项目：设置与帮助（内含手册） + 自改工坊。
         self._settings_help_page = SettingsHelpPage(self)
         # 兼容旧代码：设置与手册两个区块仍可按原属性名访问。
         self._settings_page = self._settings_help_page.settings
         self._manual_page = self._settings_help_page.manual
-        self.tabs.addTab(self._settings_help_page, TAB_LABELS[TAB_SETTINGS])
-        self._memory_page = MemoryPage(self)
-        self.tabs.addTab(self._memory_page, TAB_LABELS[TAB_MEMORY])
-        self._log_page = LogPage()
-        self.tabs.addTab(self._log_page, TAB_LABELS[TAB_LOG])
-        self._web_page = WebPage()
-        self.tabs.addTab(self._web_page, TAB_LABELS[TAB_WEB])
-        self._workshop_page = WorkshopPage()
-        self.tabs.addTab(self._workshop_page, TAB_LABELS[TAB_WORKSHOP])
-        self.tabs.currentChanged.connect(self._log_page._on_tab_changed)
+        self._selfdev_page = SelfDevPage(self)
+        self._settings_project_workspace = WorkspacePage("settingsProjectWorkspace")
+        self._settings_project_workspace.add_page(
+            "settings", "设置与帮助", self._settings_help_page
+        )
+        self._settings_project_workspace.add_page(
+            "selfdev", "自改工坊", self._selfdev_page
+        )
+        self._settings_project_workspace.select("settings")
+        self.tabs.addTab(self._settings_project_workspace, TAB_LABELS[TAB_SETTINGS])
+
+        self._workspaces: dict[int, WorkspacePage] = {
+            TAB_LIFE: self._life_workspace,
+            TAB_RECORDS: self._records_workspace,
+            TAB_SETTINGS: self._settings_project_workspace,
+        }
+        for index, workspace in self._workspaces.items():
+            workspace.segment_clicked.connect(
+                lambda _key, tab_index=index: self.tabs.setCurrentIndex(tab_index)
+            )
+            workspace.page_changed.connect(self._on_workspace_page_changed)
+        self.tabs.currentChanged.connect(self._on_top_tab_changed)
         return self.tabs
 
     # ------------------------------------------------------------------ 公开接口
@@ -231,6 +273,7 @@ class InspectorWindow(QWidget):
         self._memory_page.refresh(snapshot)
         self._web_page.refresh(snapshot)
         self._workshop_page.refresh(snapshot)
+        self._selfdev_page.refresh(snapshot)
         view = snapshot.cognition_settings or CognitionSettingsView()
         self._model_card.refresh(view)
         self._settings_help_page.refresh(view)
@@ -242,25 +285,48 @@ class InspectorWindow(QWidget):
     def select_tab(self, tab: str | int) -> None:
         """按语义键或页签序号切换；托盘/宠物“模型与对话”走同一入口。
 
-        ``"growth"`` 与 ``"manual"`` 是历史别名：原独立的「目标与成长」页签已并入
-        「决策与成长」，原「使用手册」已并入「设置与帮助」，传它们不会报错，而是切到
-        合并后的页；未知键仍抛 ValueError，非字符串/整数仍抛 TypeError。
+        四个顶层工作区是「决策与成长」「生活与探索」「记忆与足迹」「设置与项目」。
+        传入 ``workshop`` / ``web`` / ``memory`` / ``log`` / ``settings`` / ``manual`` /
+        ``selfdev`` 时会同时切到对应子页；``growth`` 仍是决策页的历史别名，旧版顶层序号
+        4/5/6 也分别兼容为上网 / 生活工坊 / 自改工坊。未知键抛 ValueError。
         """
 
         if isinstance(tab, bool):
             raise ValueError("未知的页签")
         if isinstance(tab, int):
+            legacy = {4: "web", 5: "workshop", 6: "selfdev"}
+            if tab in legacy:
+                self.select_tab(legacy[tab])
+                return
             index = tab
+            subpage: str | None = None
         elif isinstance(tab, str):
             key = tab.strip().lower()
             if key not in TAB_KEYS:
                 raise ValueError(f"未知的页签：{tab}")
-            index = TAB_KEYS[key]
+            index, subpage = TAB_ROUTES.get(key, (TAB_KEYS[key], None))
         else:
             raise TypeError("tab 必须是字符串或整数")
         if not 0 <= index < self.tabs.count():
             raise ValueError("页签序号超出范围")
         self.tabs.setCurrentIndex(index)
+        if subpage is not None:
+            workspace = self._workspaces.get(index)
+            if workspace is not None and subpage in workspace.pages:
+                workspace.select(subpage)
+
+    def _on_workspace_page_changed(self, key: str) -> None:
+        """子页切换后执行页面自己的延迟刷新钩子。"""
+
+        if key == "log":
+            self._log_page._on_tab_changed(TAB_LOG)
+
+    def _on_top_tab_changed(self, index: int) -> None:
+        """重新进入「记忆与足迹」且停在日志子页时，继续跟随最新记录。"""
+
+        workspace = self._workspaces.get(index) if hasattr(self, "_workspaces") else None
+        if workspace is self._records_workspace and workspace.current_key == "log":
+            self._log_page._on_tab_changed(TAB_LOG)
 
     def set_log_filter(self, key: str) -> None:
         self._log_page.set_filter(key)

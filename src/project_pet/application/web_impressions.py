@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Callable
@@ -21,11 +22,24 @@ from project_pet.state.service import PetStateService, utc_now
 
 logger = logging.getLogger(__name__)
 
+
+def _reading_topic_key(title: str, source: str) -> str:
+    """阅读卡按文章标题区分主题；同一订阅源的不同文章不能算“同主题复现”。"""
+
+    seed = normalize_for_compare(title) or normalize_for_compare(source) or "untitled"
+    if len(seed) > 120:
+        digest = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
+        seed = f"{seed[:120]}:{digest}"
+    key = f"reading:{seed}"
+    return key[:_MAX_TOPIC_KEY_CHARS]
+
+
 DEFAULT_TTL_DAYS = 14
 MIN_TTL_DAYS = 7
 MAX_TTL_DAYS = 30
 RESPONSE_WINDOW_MINUTES = 30
 _RECALL_LIMIT = 2
+_MAX_TOPIC_KEY_CHARS = 160
 _QUERY_CUES = (
     "最近搜",
     "搜了",
@@ -223,7 +237,10 @@ class WebImpressionService:
         moment = self._now(now)
         self.purge(now=moment)
         topic = _clip(topic, 60) or _clip(source, 60) or "网上看到"
-        topic_key = f"{kind}:{normalize_for_compare(topic) or normalize_for_compare(source)}"
+        if kind == "reading":
+            topic_key = _reading_topic_key(title, source)
+        else:
+            topic_key = f"{kind}:{normalize_for_compare(topic) or normalize_for_compare(source)}"
         draft = WebImpression(
             id=0,
             kind=kind,
@@ -266,7 +283,18 @@ class WebImpressionService:
     def list_active(self, *, now: datetime | None = None, limit: int = 80) -> tuple[WebImpression, ...]:
         moment = self._now(now)
         self.purge(now=moment)
-        return self._store.list_active(now=moment, limit=limit)
+        cards = self._store.list_active(now=moment, limit=limit)
+        # 旧版本曾把同源不同文章记成同主题并留下重复卡；展示/回想时按标题去重，
+        # 保留最新的一张，旧卡仍在库里等待到期清理，不做破坏性删除。
+        unique: list[WebImpression] = []
+        seen: set[str] = set()
+        for card in cards:
+            key = normalize_for_compare(card.title) or normalize_text(card.title)
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(card)
+        return tuple(unique)
 
     def recall(
         self, message: str, *, now: datetime | None = None, limit: int = _RECALL_LIMIT

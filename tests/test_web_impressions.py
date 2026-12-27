@@ -30,7 +30,7 @@ class _SearchClient:
     async def search(self, query):
         self.calls += 1
         return (
-            FeedItem("人工智能最新进展标题", "这是一段搜索摘要，未核实。"),
+            FeedItem(f"人工智能最新进展标题第{self.calls}期", "这是一段搜索摘要，未核实。"),
             FeedItem("第二条", "第二段摘要"),
         )
 
@@ -177,6 +177,59 @@ def test_reading_creates_one_card_with_its_source(tmp_path: Path) -> None:
     assert len(cards) == 1 and cards[0].kind == "reading"
     assert cards[0].source == "少数派" and cards[0].title == reading.title
     assert cards[0].topic == "少数派"
+
+
+def test_different_articles_from_same_source_are_not_repeat_topic(tmp_path: Path) -> None:
+    clock, built, _memory, impressions = _setup(tmp_path)
+    from project_pet.application.web_reading import WebReadingService
+    from project_pet.environment.web import FeedSource, WebAccessConfig
+
+    class _ChangingFeed:
+        def __init__(self) -> None:
+            self.round = 0
+
+        async def fetch(self, source):
+            self.round += 1
+            return (FeedItem(f"同一订阅源的第{self.round}篇不同文章", f"第{self.round}段摘要"),)
+
+    source = FeedSource("少数派", "https://sspai.com/feed")
+    config = WebAccessConfig(
+        enabled=True, sources=(source,), cooldown_minutes=30, max_reads_per_day=2
+    )
+    service = WebReadingService(
+        built.state,
+        config,
+        clock=clock,
+        rng=random.Random(0),
+        fetcher=_ChangingFeed(),
+        impressions=impressions,
+    )
+    first = asyncio.run(service.maybe_browse())
+    assert first is not None and first.title == "同一订阅源的第1篇不同文章"
+    clock.advance(31 * 60)
+    second = asyncio.run(service.maybe_browse())
+    assert second is not None and second.title == "同一订阅源的第2篇不同文章"
+
+    cards = impressions.list_active(now=clock.now)
+    assert len(cards) == 2
+    assert len({card.topic_key for card in cards}) == 2
+    assert all(card.promoted is False for card in cards)
+    assert built.store.memory.count_memories() == 0
+
+
+def test_active_cards_hide_historically_repeated_titles(tmp_path: Path) -> None:
+    clock, built, _memory, impressions = _setup(tmp_path)
+    first = _record_card(
+        built, impressions, clock, topic="人工智能", title="同一篇腾讯混元新闻"
+    )
+    assert first is not None
+    clock.advance(60)
+    newest = _record_card(
+        built, impressions, clock, topic="科技", title="同一篇腾讯混元新闻"
+    )
+    assert newest is not None and newest.id != first.id
+    cards = impressions.list_active(now=clock.now)
+    assert [card.id for card in cards] == [newest.id]
 
 
 def test_only_spoken_cards_promote_on_acknowledgement_within_thirty_minutes(

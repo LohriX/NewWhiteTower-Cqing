@@ -6,12 +6,36 @@
       "url": "https://sspai.com/feed"
     },
     {
-      "name": "阮一峰的网络日志",
-      "url": "https://www.ruanyifeng.com/blog/atom.xml"
+      "name": "PanSci 泛科學",
+      "url": "https://pansci.asia/feed"
+    },
+    {
+      "name": "豆瓣书评",
+      "url": "https://www.douban.com/feed/review/book"
+    },
+    {
+      "name": "爱范儿",
+      "url": "https://www.ifanr.com/feed"
+    },
+    {
+      "name": "Solidot",
+      "url": "https://www.solidot.org/index.rss"
+    },
+    {
+      "name": "机核",
+      "url": "https://www.gcores.com/rss"
+    },
+    {
+      "name": "Artforum 中文",
+      "url": "https://www.artforum.com.cn/rss"
+    },
+    {
+      "name": "中国新闻网文化",
+      "url": "https://www.chinanews.com.cn/rss/culture.xml"
     }
   ],
   "cooldown_minutes": 30,
-  "max_reads_per_day": 16,
+  "max_reads_per_day": 24,
   "max_items": 5,
   "timeout_seconds": 20,
   "max_bytes": 393216

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -175,6 +176,11 @@ def test_service_seeds_and_performs_all_workshop_behaviors(tmp_path: Path) -> No
             entry.kind == "workshop_activity" for entry in state.recent_history(50)
         )
         assert any(outcome.room_item is not None for outcome in outcomes)
+        assert all(
+            "看作品" in outcome.spoken_line
+            for outcome in outcomes
+            if outcome.artifact is not None
+        )
     finally:
         state.close()
 
@@ -244,12 +250,16 @@ def test_engine_generates_real_games_art_and_experiments(tmp_path: Path) -> None
     assert len(flight_draft.artifact_details["averages"]) == 3
 
     poem_thread = _thread("小诗里的节奏", "文学", clock)
-    literary_kinds = set()
     for seed in range(20):
         candidate = generate_activity(poem_thread, Behavior.CREATE, random.Random(seed), clock.now)
+        assert candidate.artifact_kind is ArtifactKind.POEM
+        assert len(candidate.artifact_details["lines"]) >= 2
+
+    literary_thread = _thread("故事里的转折", "文学", clock)
+    literary_kinds = set()
+    for seed in range(20):
+        candidate = generate_activity(literary_thread, Behavior.CREATE, random.Random(seed), clock.now)
         literary_kinds.add(candidate.artifact_kind)
-        if candidate.artifact_kind is ArtifactKind.POEM:
-            assert len(candidate.artifact_details["lines"]) >= 2
         if candidate.artifact_kind is ArtifactKind.STORY:
             assert len(candidate.artifact_details["paragraphs"]) == 3
     assert {ArtifactKind.POEM, ArtifactKind.STORY} <= literary_kinds
@@ -441,3 +451,56 @@ def test_workshop_persists_across_restart_and_writes_long_term_memory(
         assert second.room_items[-1].name == first.room_items[-1].name
     finally:
         reopened_state.close()
+
+
+def test_workshop_prompt_block_exposes_unique_room_items_and_work_content(
+    tmp_path: Path,
+) -> None:
+    clock = FakeClock()
+    built = boot_engine(tmp_path, clock, with_autonomy=False)
+    store, state = built.store, built.state
+    try:
+        workshop = WorkshopService(store.workshop, state, clock=clock, rng=random.Random(5))
+        workshop.start()
+        thread = workshop.snapshot().active_thread
+        assert thread is not None
+        for step, at in enumerate((clock.now, clock.now + timedelta(seconds=1))):
+            store.workshop.save_room_item(
+                RoomItem(
+                    kind="collectible",
+                    name="手绘迷宫地图",
+                    description=f"第 {step + 1} 张迷宫地图。",
+                    slot=RoomSlot.SHELF,
+                    acquired_at=at,
+                )
+            )
+        store.workshop.save_room_item(
+            RoomItem(
+                kind="plant",
+                name="窗台小盆栽",
+                description="一盆慢慢长高的绿植，叶子朝着光。",
+                slot=RoomSlot.WINDOW,
+                acquired_at=clock.now,
+            )
+        )
+        store.workshop.save_artifact(
+            Artifact(
+                kind=ArtifactKind.POEM,
+                title="小诗《深海热泉》",
+                content="在光照不到的地方，\n水压把时间压得很慢，\n它没有回答，只是亮了一会儿。",
+                thread_id=thread.id,
+                in_room=True,
+                room_slot=RoomSlot.DESK,
+                created_at=clock.now,
+            )
+        )
+        block = workshop.prompt_block()
+        assert "【它自己的生活工坊（本机真实记录，不是角色扮演）】" in block
+        assert "当前最惦记的兴趣：" in block
+        assert "窗台小盆栽（一盆慢慢长高的绿植，叶子朝着光。）" in block
+        assert block.count("手绘迷宫地图") == 1
+        assert "小诗《深海热泉》" in block
+        assert "水压把时间压得很慢" in block
+        assert len(block) <= 1600
+    finally:
+        state.close()

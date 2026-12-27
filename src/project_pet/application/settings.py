@@ -14,7 +14,7 @@ from project_pet.cognition.config import (
     load_cognition_config,
 )
 from project_pet.cognition.credentials import credential_source
-from project_pet.cognition.models import LLMRole, ROLE_LABELS
+from project_pet.cognition.models import BudgetOverview, LLMRole, ROLE_LABELS
 from project_pet.cognition.service import CognitionService
 
 _SOURCE_LABELS = {
@@ -36,6 +36,7 @@ class CognitionSettingsView:
     request_policy_text: str = ""
     budget_text: str = ""
     usage_text: str = ""
+    roles_usage_text: str = ""
     proactive_text: str = ""
     notice: str = ""
 
@@ -45,6 +46,7 @@ class CognitionSettingsView:
             self.provider_model_text, self.credential_text,
             self.roles_text,
             self.request_policy_text, self.budget_text, self.usage_text,
+            self.roles_usage_text,
             self.proactive_text, self.notice,
         )
 
@@ -69,6 +71,27 @@ def role_summary(config: CognitionConfig) -> str:
         label = ROLE_LABELS.get(str(role_key), str(role_key))
         lines.append(f"{label}：{provider_name} / {role.model}")
     return "\n".join(lines)
+
+
+def role_usage_summary(overview: BudgetOverview) -> str:
+    """各角色独立额度与今日用量；总计够用不代表每个角色都还能发请求。"""
+
+    if not overview.roles:
+        return ""
+    lines: list[str] = []
+    for item in overview.roles:
+        label = ROLE_LABELS.get(item.role.value, item.role.value)
+        state = "已用完" if item.exhausted else "可用"
+        lines.append(
+            f"{label}：{item.calls}/{item.call_budget} 次 · "
+            f"{item.total_tokens}/{item.token_budget} tokens · "
+            f"${item.cost_usd:.4f}/${item.cost_budget_usd:.2f} · {state}"
+        )
+    return (
+        "角色用量（各自配额）：\n"
+        + "\n".join(lines)
+        + "\n总计与角色配额同时生效、先到先停；反思/看屏幕用完只停自己，总计或对话用完才切换全局本地模式。"
+    )
 
 
 def build_settings_snapshot(
@@ -111,6 +134,8 @@ def build_settings_snapshot(
     used_text = (
         f"今日用量：调用 {overview.calls}/{overview.call_budget} 次 · tokens {overview.total_tokens}/{overview.token_budget} · 估算费用 ${overview.cost_usd:.4f}/${overview.cost_budget_usd:.2f}"
     )
+    if len(overview.roles) > 1:
+        used_text += "（总计，含各角色）"
     if overview.local_only:
         used_text += " · 已自动进入本地模式"
     budget_text = (
@@ -136,6 +161,7 @@ def build_settings_snapshot(
         request_policy_text=f"超时 {provider.timeout_seconds:g}s · 最多重试 {provider.max_retries} 次 · 熔断阈值 {provider.circuit_failure_threshold} 次 / 冷却 {provider.circuit_cooldown_seconds:g}s",
         budget_text=budget_text,
         usage_text=used_text,
+        roles_usage_text=role_usage_summary(overview),
         proactive_text=proactive_text,
         notice=notice,
     )

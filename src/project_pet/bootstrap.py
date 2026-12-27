@@ -22,6 +22,12 @@ from project_pet.application.agency import (
 )
 from project_pet.application.runtime import PetRuntime
 from project_pet.application.persona import PersonaService
+from project_pet.application.selfdev import (
+    SelfDevConfigError,
+    SelfDevService,
+    load_selfdev_config,
+    resolve_workspace,
+)
 from project_pet.application.self_model import SelfModelService
 from project_pet.selfhood.service import SelfhoodService
 from project_pet.application.user_activity import UserActivityService
@@ -277,6 +283,7 @@ def run(
             sight_provider=sight_phrase,
             audio_provider=lambda: audio.poll().describe(),
             self_narrative_provider=self_model.prompt_block,
+            workshop_provider=workshop.prompt_block,
             web_impressions=web_impressions,
             persona_provider=persona.prompt_block,
             screen_capture=capture_for_request,
@@ -303,6 +310,33 @@ def run(
         cognition = None
     if cognition is None or not getattr(cognition, "reflect_enabled", False):
         selfhood.ensure_seed_project()
+
+    # 自改工坊：聊天只生成待确认提案；用户点“应用”后才在隔离副本测试并尝试写回。
+    # 工作区必须来自源码 checkout；打包后的只读/临时目录不会自动成为可改项目。
+    selfdev: SelfDevService | None = None
+    try:
+        selfdev_config = load_selfdev_config()
+        workspace = resolve_workspace(selfdev_config.workspace)
+        selfdev = SelfDevService(
+            store.selfdev,
+            state,
+            cognition,
+            workspace=workspace,
+            backup_root=user_data_dir() / "selfdev_backups",
+            enabled=selfdev_config.enabled,
+            max_proposals_per_day=selfdev_config.max_proposals_per_day,
+        )
+        if selfdev.available:
+            logger.info(
+                "自改工坊已启用：只生成待确认提案；工作区 %s；每日最多 %d 个提案",
+                workspace,
+                selfdev_config.max_proposals_per_day,
+            )
+        else:
+            logger.info("自改工坊未启用或没有可编辑源码工作区")
+    except SelfDevConfigError as exc:
+        logger.warning("自改工坊配置无效，保持关闭：%s", exc)
+        selfdev = None
 
     # 行动权限：配置损坏时回退保守默认值（不执行任何外部动作），并保持审计可用。
     agency_path = agency_config_path()
@@ -381,6 +415,7 @@ def run(
         web_search=web_search,
         web_impressions=web_impressions,
         workshop=workshop,
+        selfdev=selfdev,
         persona=persona,
         companion=companion,
         world_probe=lambda: sensor.capture(app, window),
