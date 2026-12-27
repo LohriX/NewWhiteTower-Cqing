@@ -1,7 +1,3 @@
-<div align="center">
-  <img src="docs/images/readme-hero.png" alt="Project Pet：一只住在 Windows 桌面上的本地优先 AI 宠物" width="100%">
-</div>
-
 **Project Pet** 是一只住在 Windows 桌面上的本地优先 AI 宠物。它有自己的精力、好奇心、情绪、小目标、长期记忆，还有一间慢慢填满的小房间。
 
 **不配置模型、不联网，它也能自己生活。** 配置一套 OpenAI-compatible 模型后，可以聊天、主动开口和做低频反思；也可选开启只读上网，以及在每次人工确认后尝试修改本项目自身代码的自改工坊。
