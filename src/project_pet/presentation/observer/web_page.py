@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from project_pet.application.inspector import (
@@ -16,35 +15,19 @@ from project_pet.application.inspector import (
 from .common import (
     _GREEN,
     _AMBER,
-    _BLUE,
     _card,
     _clear_layout,
     _label,
     _local_datetime,
+    _pill,
+    _plain,
     prepare_scroll_page,
 )
 
 
-def _plain(text: str, role: str, *, wrap: bool = False) -> QLabel:
-    """外部 RSS 文本一律按纯文本显示，绝不解释为富文本或链接。"""
-
-    widget = _label("", role, wrap=wrap)
-    widget.setTextFormat(Qt.TextFormat.PlainText)
-    widget.setText(text)
-    widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    return widget
-
-
 def _badge(text: str, *, ok: bool) -> QLabel:
     foreground, background = (_GREEN, "#EDF8F4") if ok else (_AMBER, "#FBF4E6")
-    widget = _label(text, "pill")
-    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    widget.setStyleSheet(
-        f"color: {foreground}; background-color: {background}; "
-        "border: 1px solid #E3E8EF; border-radius: 8px; "
-        "padding: 2px 8px; font-size: 11px; font-weight: 500;"
-    )
-    return widget
+    return _pill(text, foreground=foreground, background=background)
 
 
 class WebPage(QWidget):

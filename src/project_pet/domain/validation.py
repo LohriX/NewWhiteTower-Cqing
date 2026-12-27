@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def ensure_aware(value: datetime, label: str) -> None:
@@ -21,3 +21,11 @@ def optional_aware(value: datetime | None, label: str) -> None:
 
     if value is not None:
         ensure_aware(value, label)
+
+
+def as_utc(value: datetime, label: str) -> datetime:
+    """要求带时区的时间并统一转为 UTC；仓储与领域对象共用一条规则。"""
+
+    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"{label} 必须是带时区的时间")
+    return value.astimezone(timezone.utc)

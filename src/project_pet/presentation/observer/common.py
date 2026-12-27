@@ -191,6 +191,27 @@ def _label(text: str = "", role: str = "body", *, wrap: bool = False) -> QLabel:
     return widget
 
 
+def _plain(text: str, role: str = "body", *, wrap: bool = False) -> QLabel:
+    """把动态或外部文本强制按纯文本显示，绝不解释为富文本或链接。"""
+
+    widget = _label("", role, wrap=wrap)
+    widget.setTextFormat(Qt.TextFormat.PlainText)
+    widget.setText(text)
+    widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return widget
+
+
+def _pill(text: str, *, foreground: str = _BLUE, background: str = "#EEF4FF") -> QLabel:
+    widget = _label(text, "pill")
+    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    widget.setStyleSheet(
+        f"color: {foreground}; background-color: {background}; "
+        "border: 1px solid #E3E8EF; border-radius: 8px; "
+        "padding: 2px 8px; font-size: 11px; font-weight: 500;"
+    )
+    return widget
+
+
 def _card(role: str = "card") -> QFrame:
     frame = QFrame()
     frame.setProperty("role", role)

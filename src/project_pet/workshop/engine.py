@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import random
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Mapping
 
 from project_pet.autonomy.models import Behavior
+from project_pet.text import clip_text
 from project_pet.workshop.models import (
     ARTIFACT_KIND_LABELS,
     ROOM_SLOT_LABELS,
@@ -618,11 +619,6 @@ class ActivityDraft:
     spoken_line: str = ""
 
 
-def _short(text: str, limit: int) -> str:
-    cleaned = " ".join(str(text).split())
-    return cleaned if len(cleaned) <= limit else cleaned[: max(1, limit - 1)] + "…"
-
-
 def _clamp(value: float) -> float:
     return round(max(0.0, min(1.0, float(value))), 6)
 
@@ -658,17 +654,17 @@ def seed_for(thread: InterestThread) -> TopicSeed:
         question=thread.question,
         questions=(
             thread.question,
-            f"关于「{_short(thread.title, 14)}」，还有哪些没弄明白的地方？",
+            f"关于「{clip_text(thread.title, 14)}」，还有哪些没弄明白的地方？",
             "如果换一个角度，这件事会不会看起来不一样？",
         ),
         notes=tuple(notes),
         motif=motif,
         poem_lines=(
-            f"它把「{_short(thread.title, 12)}」写在纸边，",
+            f"它把「{clip_text(thread.title, 12)}」写在纸边，",
             "又把今天看到的一点点光，",
             "夹进了同一页。",
         ),
-        story_premise=f"它想起最近看到的「{_short(thread.title, 18)}」，决定把这件事再想一遍。",
+        story_premise=f"它想起最近看到的「{clip_text(thread.title, 18)}」，决定把这件事再想一遍。",
         keywords=(thread.title, thread.category),
     )
 
@@ -720,13 +716,13 @@ def new_thread_from_web(
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now 必须带时区")
     return InterestThread(
-        title=_short(title, 24),
+        title=clip_text(title, 24),
         category=category,
-        question=_short(question, 120),
+        question=clip_text(question, 120),
         stage=ThreadStage.QUESTIONING,
         status=ThreadStatus.ACTIVE,
-        notes=(_short(note, 400),),
-        next_question=_short(question, 120),
+        notes=(clip_text(note, 400),),
+        next_question=clip_text(question, 120),
         curiosity=0.62,
         familiarity=0.06,
         boredom=0.0,
@@ -1261,10 +1257,10 @@ def _experiment(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> 
         details={"experiment": details.get("experiment"), "thread": thread.title, "score": score},
         room_item_kind="experiment",
         room_item_name=f"实验报告《{name}》",
-        room_item_description=f"放在书桌上的实验记录：{_short(summary, 60)}",
+        room_item_description=f"放在书桌上的实验记录：{clip_text(summary, 60)}",
         room_slot=RoomSlot.DESK,
         thread_stage=ThreadStage.MAKING,
-        thread_note=f"做了一次小实验：{_short(summary, 100)}",
+        thread_note=f"做了一次小实验：{clip_text(summary, 100)}",
         curiosity_delta=0.08,
         familiarity_delta=0.10,
         boredom_delta=0.02,
@@ -1278,8 +1274,8 @@ def _study(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Activ
     explored = thread.next_question or thread.question
     note = seed.notes[thread.explorations % len(seed.notes)]
     next_question = _next_question(seed, thread)
-    title = f"研究笔记：{_short(explored, 18)}"
-    summary = f"围绕「{_short(explored, 24)}」记下一条笔记：{_short(note, 48)}"
+    title = f"研究笔记：{clip_text(explored, 18)}"
+    summary = f"围绕「{clip_text(explored, 24)}」记下一条笔记：{clip_text(note, 48)}"
     stage = ThreadStage.EXPLORING
     if thread.artifacts >= 2 and thread.explorations >= 2:
         stage = ThreadStage.MAKING
@@ -1299,13 +1295,13 @@ def _study(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Activ
         artifact_details={"question": explored, "note": note, "verified": False},
         details={"question": explored, "thread": thread.title},
         room_item_kind="book",
-        room_item_name=f"研究笔记《{_short(explored, 12)}》",
-        room_item_description=f"书桌上的一页笔记：{_short(note, 60)}",
+        room_item_name=f"研究笔记《{clip_text(explored, 12)}》",
+        room_item_description=f"书桌上的一页笔记：{clip_text(note, 60)}",
         room_slot=RoomSlot.DESK,
         thread_stage=stage,
         thread_question=explored,
         thread_next_question=next_question,
-        thread_note=f"研究「{_short(explored, 30)}」：{_short(note, 80)}",
+        thread_note=f"研究「{clip_text(explored, 30)}」：{clip_text(note, 80)}",
         curiosity_delta=0.04,
         familiarity_delta=0.10,
         boredom_delta=0.05,
@@ -1398,16 +1394,16 @@ def _play(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Activi
         details={"game": details.get("game"), "thread": thread.title, "score": score},
         room_item_kind="collectible",
         room_item_name=room_name,
-        room_item_description=f"书架上的一件小收藏：{_short(summary, 60)}",
+        room_item_description=f"书架上的一件小收藏：{clip_text(summary, 60)}",
         room_slot=RoomSlot.SHELF,
         thread_stage=ThreadStage.MAKING,
-        thread_note=f"自己玩了一局：{_short(summary, 100)}",
+        thread_note=f"自己玩了一局：{clip_text(summary, 100)}",
         curiosity_delta=0.05,
         familiarity_delta=0.08,
         boredom_delta=0.04,
         explorations_delta=1,
         artifacts_delta=1,
-        spoken_line=f"刚刚自己玩了一局，{_short(summary, 36)}，点「看作品」就能看到记录。",
+        spoken_line=f"刚刚自己玩了一局，{clip_text(summary, 36)}，点「看作品」就能看到记录。",
     )
 
 
@@ -1425,27 +1421,27 @@ def _pixel_art(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> t
 def _poem(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> tuple[str, str, dict[str, Any], str, str]:
     lines = list(rng.sample(seed.poem_lines, k=min(2, len(seed.poem_lines))))
     lines.append(rng.choice(POEM_CLOSINGS))
-    title = f"小诗《{_short(seed.title, 10)}》"
+    title = f"小诗《{clip_text(seed.title, 10)}》"
     content = "\n".join(lines)
     details = {"lines": lines}
-    return title, content, details, "creation", f"小诗《{_short(seed.title, 10)}》"
+    return title, content, details, "creation", f"小诗《{clip_text(seed.title, 10)}》"
 
 
 def _story(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> tuple[str, str, dict[str, Any], str, str]:
     paragraphs = [seed.story_premise, rng.choice(STORY_MIDDLES), rng.choice(STORY_ENDINGS)]
-    title = f"小故事《{_short(seed.title, 10)}》"
+    title = f"小故事《{clip_text(seed.title, 10)}》"
     content = "\n\n".join(paragraphs)
     details = {"paragraphs": paragraphs}
-    return title, content, details, "creation", f"小故事《{_short(seed.title, 10)}》"
+    return title, content, details, "creation", f"小故事《{clip_text(seed.title, 10)}》"
 
 
 def _knowledge_card(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> tuple[str, str, dict[str, Any], str, str]:
     note = seed.notes[thread.artifacts % len(seed.notes)]
     question = thread.next_question or seed.question
     if "图鉴" in thread.title or thread.artifacts >= 2:
-        title = f"小图鉴：{_short(seed.title, 12)}"
+        title = f"小图鉴：{clip_text(seed.title, 12)}"
     else:
-        title = f"知识卡：{_short(seed.title, 12)}"
+        title = f"知识卡：{clip_text(seed.title, 12)}"
     content = (
         f"它记下的一件事：{note}\n\n"
         f"它还想问：{question}\n\n"
@@ -1470,7 +1466,7 @@ def _character(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> t
 
 def _melody(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> tuple[str, str, dict[str, Any], str, str]:
     notes = [rng.choice(MELODY_NOTES) for _ in range(8)]
-    title = f"旋律草稿《{_short(seed.title, 10)}》"
+    title = f"旋律草稿《{clip_text(seed.title, 10)}》"
     content = "音符：" + " ".join(notes) + "\n节奏：慢 · 慢 · 快 · 停"
     details = {"notes": notes, "tempo": "慢-慢-快-停"}
     return title, content, details, "creation", title
@@ -1524,7 +1520,7 @@ def _create(thread: InterestThread, seed: TopicSeed, rng: random.Random) -> Acti
         details={"artifact_kind": kind.value, "thread": thread.title},
         room_item_kind=room_kind,
         room_item_name=room_name,
-        room_item_description=f"它自己做的{kind_label}：{_short(summary, 60)}",
+        room_item_description=f"它自己做的{kind_label}：{clip_text(summary, 60)}",
         room_slot=RoomSlot.WALL if kind is ArtifactKind.PIXEL_ART else RoomSlot.SHELF if kind in {ArtifactKind.STORY, ArtifactKind.CHARACTER, ArtifactKind.KNOWLEDGE_CARD} else RoomSlot.DESK,
         thread_stage=ThreadStage.MAKING,
         thread_note=f"做了一件{kind_label}《{artifact_title}》。",
@@ -1589,30 +1585,30 @@ def _revisit(
         old_title = str(getattr(revisit_artifact, "title", "旧作品"))
         old_kind = str(getattr(revisit_artifact, "kind_label", "作品"))
         old_content = str(getattr(revisit_artifact, "content", ""))
-        title = f"重读《{_short(old_title, 16)}》"
+        title = f"重读《{clip_text(old_title, 16)}》"
         content = (
             f"它从收藏里翻出以前的{old_kind}《{old_title}》。\n\n"
-            f"上次留下的话：{_short(old_content, 120)}\n\n"
+            f"上次留下的话：{clip_text(old_content, 120)}\n\n"
             f"这次又想到：{note}\n\n"
             "（这是重访时的本地随想，还没有联网核实。）"
         )
-        summary = f"翻出以前的《{_short(old_title, 20)}》，又想到：{_short(note, 40)}"
+        summary = f"翻出以前的《{clip_text(old_title, 20)}》，又想到：{clip_text(note, 40)}"
         details = {
             "artifact_id": getattr(revisit_artifact, "id", None),
             "artifact_title": old_title,
             "reflection": note,
         }
-        room_name = f"重访笔记《{_short(old_title, 12)}》"
+        room_name = f"重访笔记《{clip_text(old_title, 12)}》"
     else:
-        title = f"回头看看：{_short(thread.title, 16)}"
+        title = f"回头看看：{clip_text(thread.title, 16)}"
         content = (
             f"它又回到「{thread.title}」这个问题：{thread.question}\n\n"
             f"这次想到：{note}\n\n"
             "（这是重访时的本地随想，还没有联网核实。）"
         )
-        summary = f"回头看了看「{thread.title}」，又想到：{_short(note, 40)}"
+        summary = f"回头看了看「{thread.title}」，又想到：{clip_text(note, 40)}"
         details = {"artifact_id": None, "reflection": note}
-        room_name = f"重访笔记《{_short(thread.title, 12)}》"
+        room_name = f"重访笔记《{clip_text(thread.title, 12)}》"
     return ActivityDraft(
         kind=WorkshopKind.REVISIT,
         title=title,
@@ -1625,11 +1621,11 @@ def _revisit(
         details={"thread": thread.title, "reflection": note},
         room_item_kind="book",
         room_item_name=room_name,
-        room_item_description=f"重访时写下的几行字：{_short(note, 60)}",
+        room_item_description=f"重访时写下的几行字：{clip_text(note, 60)}",
         room_slot=RoomSlot.DESK,
         thread_stage=ThreadStage.REVISITING,
         thread_next_question=next_question,
-        thread_note=f"回头翻了翻「{thread.title}」：{_short(note, 80)}",
+        thread_note=f"回头翻了翻「{thread.title}」：{clip_text(note, 80)}",
         curiosity_delta=0.06,
         familiarity_delta=0.03,
         boredom_delta=-0.10,

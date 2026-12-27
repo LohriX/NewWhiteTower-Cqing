@@ -5,9 +5,10 @@ from __future__ import annotations
 import logging
 import math
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from functools import partial
 
+from project_pet.domain.validation import as_utc
 from project_pet.infrastructure.serialization import (
     decode_json,
     encode_json,
@@ -31,12 +32,6 @@ _require_time = partial(require_time, label="自我层时间")
 _optional_time = partial(parse_time, label="自我层时间")
 _PROJECT_STATUSES = frozenset({"active", "paused", "completed", "abandoned"})
 _QUESTION_STATUSES = frozenset({"open", "exploring", "answered", "retired"})
-
-
-def _moment(value: datetime, label: str = "now") -> datetime:
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} 必须是带时区的时间")
-    return value.astimezone(timezone.utc)
 
 
 def _limit(value: object, maximum: int = 100) -> int:
@@ -73,7 +68,7 @@ class SQLiteSelfhoodRepository:
     def load_operational_state(self, now: datetime) -> SelfOperational:
         """读取单行状态；首次读取时创建中性默认值并落盘。"""
 
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         row = self._connection.execute(
             "SELECT * FROM self_state WHERE id = 1"
         ).fetchone()
@@ -206,7 +201,7 @@ class SQLiteSelfhoodRepository:
         origin: str,
         now: datetime,
     ) -> CoreProject | None:
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         draft = CoreProject(
             id=0,
             title=title.strip() if isinstance(title, str) else "",
@@ -254,7 +249,7 @@ class SQLiteSelfhoodRepository:
     ) -> tuple[CoreProject | None, bool]:
         """完成一个里程碑；返回更新后的项目与“是否刚刚完成整个项目”。"""
 
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         project = self.get_project(project_id)
         if project is None or project.status != "active":
             return project, False
@@ -341,7 +336,7 @@ class SQLiteSelfhoodRepository:
     ) -> SelfBelief | None:
         """新看法入库；旧看法按证据加权更新；已退休的不自动复活。"""
 
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         if isinstance(evidence_delta, bool) or not isinstance(evidence_delta, int) or evidence_delta < 1:
             raise ValueError("evidence_delta 必须是正整数")
         cleaned = " ".join(statement.split()) if isinstance(statement, str) else ""
@@ -420,7 +415,7 @@ class SQLiteSelfhoodRepository:
             or not math.isfinite(float(delta))
         ):
             raise ValueError("delta 必须是有限数字")
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         with self._connection:
             cursor = self._connection.execute(
                 """
@@ -474,7 +469,7 @@ class SQLiteSelfhoodRepository:
         citations: tuple[int, ...],
         now: datetime,
     ) -> LifeChapter:
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         LifeChapter(
             id=0,
             day=day,
@@ -534,7 +529,7 @@ class SQLiteSelfhoodRepository:
         source: str,
         now: datetime,
     ) -> CuriosityQuestion | None:
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         CuriosityQuestion(
             id=0,
             question=question,
@@ -611,7 +606,7 @@ class SQLiteSelfhoodRepository:
             raise ValueError("question_id 必须是正整数")
         if status not in _QUESTION_STATUSES:
             raise ValueError("未知的问题状态")
-        moment = _moment(now)
+        moment = as_utc(now, "now")
         explored_at = None if status == "open" else _utc_iso(moment)
         with self._connection:
             cursor = self._connection.execute(

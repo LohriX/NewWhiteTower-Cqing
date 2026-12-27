@@ -12,6 +12,7 @@ from typing import Any
 
 from project_pet.environment.search import SearchConfigError, validate_topic
 from project_pet.selfhood.models import TRAIT_AXES
+from project_pet.text import clean_text
 
 logger = logging.getLogger(__name__)
 
@@ -57,12 +58,8 @@ class SolitudeResult:
         )
 
 
-def _clean(value: object) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
-
-
 def _safe_text(value: object, minimum: int, maximum: int) -> str | None:
-    cleaned = _clean(value)
+    cleaned = clean_text(value)
     if not minimum <= len(cleaned) <= maximum:
         return None
     lowered = cleaned.casefold()

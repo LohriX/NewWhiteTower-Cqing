@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from project_pet.application.workshop import WorkshopSnapshot
+from project_pet.text import clip_text
 from project_pet.workshop.models import (
     ArtifactKind,
     RoomItem,
@@ -34,6 +35,8 @@ from .common import (
     _clear_layout,
     _label,
     _local_datetime,
+    _pill,
+    _plain,
     prepare_scroll_page,
 )
 
@@ -46,32 +49,6 @@ _ROOM_ITEM_COLORS: dict[str, tuple[str, str]] = {
     "plant": ("#DCFCE7", "#166534"),
     "decor": ("#FEF3C7", "#92400E"),
 }
-
-
-def _plain(text: str, role: str = "body", *, wrap: bool = False) -> QLabel:
-    """工坊里的文本一律按纯文本显示，避免把外部见闻误当成富文本。"""
-
-    widget = _label("", role, wrap=wrap)
-    widget.setTextFormat(Qt.TextFormat.PlainText)
-    widget.setText(text)
-    widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    return widget
-
-
-def _pill(text: str, *, foreground: str = _BLUE, background: str = "#EEF4FF") -> QLabel:
-    widget = _label(text, "pill")
-    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    widget.setStyleSheet(
-        f"color: {foreground}; background-color: {background}; "
-        "border: 1px solid #E3E8EF; border-radius: 8px; "
-        "padding: 2px 8px; font-size: 11px; font-weight: 500;"
-    )
-    return widget
-
-
-def _short(text: str, limit: int) -> str:
-    cleaned = " ".join(str(text).split())
-    return cleaned if len(cleaned) <= limit else cleaned[: max(1, limit - 1)] + "…"
 
 
 def _preview_text(text: str, limit: int = 46) -> str:
@@ -290,7 +267,7 @@ class RoomCanvas(QWidget):
         painter.drawRoundedRect(rect, 5, 5)
         painter.setPen(QColor(foreground))
         painter.setFont(QFont("Microsoft YaHei UI", 7))
-        painter.drawText(rect.adjusted(2, 1, -2, -1), Qt.AlignmentFlag.AlignCenter, _short(item.name, 7))
+        painter.drawText(rect.adjusted(2, 1, -2, -1), Qt.AlignmentFlag.AlignCenter, clip_text(item.name, 7))
 
 
 class WorkshopPage(QWidget):

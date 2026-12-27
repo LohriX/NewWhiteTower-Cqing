@@ -13,10 +13,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from project_pet.autonomy.behaviors import BEHAVIORS
-from project_pet.autonomy.goals import GOAL_TEMPLATES
 from project_pet.autonomy.models import Behavior, GoalWish
 from project_pet.domain.models import ActivityLogEntry, InternalState
 from project_pet.state.service import PetStateService, utc_now
+from project_pet.text import clean_text, fold_text, trim_text
 
 from .action_scope import (
     BEHAVIOR_LABEL_GUIDE,
@@ -81,20 +81,6 @@ GOAL_SYSTEM_PROMPT = f"""你是这只桌面宠物的“目标策划者”。根�
 - 不要照搬见闻原文，把它变成这只宠物自己想做的一件小事。"""
 
 
-def _clean(value: object) -> str:
-    return " ".join(str(value).split()) if isinstance(value, str) else ""
-
-
-def _clip(text: str, limit: int) -> str:
-    if len(text) <= limit:
-        return text
-    return text[: max(0, limit - 1)].rstrip() + "…"
-
-
-def _normalized_title(text: str) -> str:
-    return " ".join(text.split()).casefold()
-
-
 def parse_goal_ideas(
     raw: str,
     *,
@@ -121,7 +107,7 @@ def parse_goal_ideas(
     items = data.get("goals")
     if not isinstance(items, list):
         return ()
-    seen = {_normalized_title(str(title)) for title in recent_titles if str(title).strip()}
+    seen = {fold_text(str(title)) for title in recent_titles if str(title).strip()}
     allowed_projects = {
         item
         for item in allowed_project_ids
@@ -133,12 +119,12 @@ def parse_goal_ideas(
             break
         if not isinstance(item, Mapping):
             continue
-        title = _clean(item.get("title"))
-        description = _clean(item.get("description"))
-        reason = _clean(item.get("reason"))
+        title = clean_text(item.get("title"))
+        description = clean_text(item.get("description"))
+        reason = clean_text(item.get("reason"))
         if not title or len(title) > MAX_GOAL_TITLE_CHARS:
             continue
-        if _normalized_title(title) in seen:
+        if fold_text(title) in seen:
             continue
         if not is_desktop_feasible(title):
             continue
@@ -163,8 +149,8 @@ def parse_goal_ideas(
             if not isinstance(raw_step, Mapping):
                 valid = False
                 break
-            key = _clean(raw_step.get("behavior")).lower()
-            step_title = _clean(raw_step.get("title"))
+            key = clean_text(raw_step.get("behavior")).lower()
+            step_title = clean_text(raw_step.get("title"))
             behavior = Behavior(key) if key in {b.value for b in _ALLOWED_BEHAVIORS} else None
             if (
                 behavior is None
@@ -200,39 +186,39 @@ def parse_goal_ideas(
         except (TypeError, ValueError):
             continue
         parsed.append(wish)
-        seen.add(_normalized_title(title))
+        seen.add(fold_text(title))
     return tuple(parsed)
 
 
 def _web_summary(metadata: Mapping[str, Any]) -> str:
     if metadata.get("read_mode") == "full":
-        excerpt = _clean(metadata.get("article_excerpt"))
+        excerpt = clean_text(metadata.get("article_excerpt"))
         if excerpt:
-            return _clip(excerpt, 120)
-    summary = _clean(metadata.get("summary"))
+            return trim_text(excerpt, 120)
+    summary = clean_text(metadata.get("summary"))
     if summary:
-        return _clip(summary, 90)
+        return trim_text(summary, 90)
     raw_results = metadata.get("results")
     if not isinstance(raw_results, list):
         return ""
     parts: list[str] = []
     for item in raw_results[:2]:
         if isinstance(item, Mapping):
-            text = _clean(item.get("summary"))
+            text = clean_text(item.get("summary"))
             if text:
                 parts.append(text)
-    return _clip(" ".join(parts), 90)
+    return trim_text(" ".join(parts), 90)
 
 
 def _web_insight_line(entry: ActivityLogEntry) -> str:
     metadata = entry.metadata
     if entry.kind == "web_search":
-        topic = _clip(_clean(metadata.get("topic")) or "搜索", 16)
+        topic = trim_text(clean_text(metadata.get("topic")) or "搜索", 16)
         label = f"搜索·{topic}" + ("·正文" if metadata.get("read_mode") == "full" else "")
     else:
-        source = _clip(_clean(metadata.get("source")) or "订阅", 16)
+        source = trim_text(clean_text(metadata.get("source")) or "订阅", 16)
         label = f"阅读·{source}" + ("·正文" if metadata.get("read_mode") == "full" else "")
-    title = _clip(_clean(metadata.get("title") or metadata.get("headline")), 52)
+    title = trim_text(clean_text(metadata.get("title") or metadata.get("headline")), 52)
     if not title:
         return ""
     summary = _web_summary(metadata)
@@ -264,21 +250,21 @@ def build_goal_context(
             f"专注 {state.focus:.0f}/100，社交 {state.social:.0f}/100。"
         )
     ]
-    clean_persona = _clean(persona)
+    clean_persona = clean_text(persona)
     if clean_persona:
-        parts.append("【性格起点】" + _clip(clean_persona, 200))
-    clean_life = _clean(life_block)
+        parts.append("【性格起点】" + trim_text(clean_persona, 200))
+    clean_life = clean_text(life_block)
     if clean_life:
-        parts.append(_clip(clean_life, 420))
+        parts.append(trim_text(clean_life, 420))
     if active_project is not None:
         project_id = int(getattr(active_project, "id", 0) or 0)
-        project_title = _clip(_clean(getattr(active_project, "title", "")), 28)
-        project_description = _clip(
-            _clean(getattr(active_project, "description", "")), 80
+        project_title = trim_text(clean_text(getattr(active_project, "title", "")), 28)
+        project_description = trim_text(
+            clean_text(getattr(active_project, "description", "")), 80
         )
-        project_why = _clip(_clean(getattr(active_project, "why", "")), 50)
-        next_milestone = _clip(
-            _clean(getattr(active_project, "next_milestone", "") or "已完成"), 36
+        project_why = trim_text(clean_text(getattr(active_project, "why", "")), 50)
+        next_milestone = trim_text(
+            clean_text(getattr(active_project, "next_milestone", "") or "已完成"), 36
         )
         milestones = tuple(getattr(active_project, "milestones", ()) or ())
         progress = int(getattr(active_project, "progress", 0) or 0)
@@ -292,14 +278,14 @@ def build_goal_context(
             )
     experience_lines = []
     for entry in tuple(recent_events)[:4]:
-        message = _clip(_clean(entry.message), 64)
+        message = trim_text(clean_text(entry.message), 64)
         if message:
             experience_lines.append(f"- {message}")
     if experience_lines:
         parts.append("【最近经历】\n" + "\n".join(experience_lines))
     dialogue_lines: list[str] = []
     for line in tuple(conversation_lines)[:4]:
-        cleaned = _clip(_clean(str(line)), 112)
+        cleaned = trim_text(clean_text(str(line)), 112)
         if cleaned:
             dialogue_lines.append(cleaned)
     if dialogue_lines:
@@ -308,7 +294,7 @@ def build_goal_context(
         )
     goal_titles: list[str] = []
     for title in recent_goal_titles:
-        cleaned = _clip(_clean(str(title)), 18)
+        cleaned = trim_text(clean_text(str(title)), 18)
         if cleaned and cleaned not in goal_titles:
             goal_titles.append(cleaned)
         if len(goal_titles) >= 10:
@@ -328,7 +314,7 @@ def build_goal_context(
         )
     else:
         parts.append("【最近上网见闻】最近还没读到新内容，可以从自己的经历和好奇心出发。")
-    return _clip("\n".join(parts), _MAX_CONTEXT_CHARS)
+    return trim_text("\n".join(parts), _MAX_CONTEXT_CHARS)
 
 
 class GoalIdeaService:
@@ -549,7 +535,7 @@ class GoalIdeaService:
         titles: list[str] = []
         try:
             for goal in tuple(self._goal_history(16)):
-                title = _clean(getattr(goal, "title", ""))
+                title = clean_text(getattr(goal, "title", ""))
                 if title and title not in titles:
                     titles.append(title)
         except Exception:

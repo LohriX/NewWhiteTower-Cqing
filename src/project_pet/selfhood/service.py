@@ -10,7 +10,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from project_pet.application.narrative import local_day_bounds
@@ -41,6 +41,7 @@ from project_pet.selfhood.models import (
     SelfOperational,
 )
 from project_pet.state.service import PetStateService, utc_now
+from project_pet.text import clean_text, trim_text
 
 logger = logging.getLogger(__name__)
 
@@ -99,15 +100,8 @@ _SEED_PROJECTS: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
 }
 
 
-def _clean(value: object) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
-
-
 def _clip(text: str, limit: int) -> str:
-    cleaned = _clean(text)
-    if len(cleaned) <= limit:
-        return cleaned
-    return cleaned[: max(0, limit - 1)].rstrip() + "…"
+    return trim_text(clean_text(text), limit)
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -115,7 +109,7 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 
 def _question_key(text: str) -> str:
-    return re.sub(r"[\s?？。.!！~～]+", "", _clean(text)).casefold()
+    return re.sub(r"[\s?？。.!！~～]+", "", clean_text(text)).casefold()
 
 
 @dataclass(frozen=True)
@@ -131,7 +125,7 @@ class RelationshipNote:
 
 
 def _trim_statement(value: str) -> str:
-    text = _clean(value).strip("。.!！~～ ")
+    text = clean_text(value).strip("。.!！~～ ")
     return text.strip("\"'“”‘’「」『』")
 
 
@@ -140,7 +134,7 @@ def extract_relationship_memory(text: str) -> RelationshipNote | None:
 
     if not isinstance(text, str):
         return None
-    cleaned = _clean(text)
+    cleaned = clean_text(text)
     if not 2 <= len(cleaned) <= 160:
         return None
     if cleaned.endswith(("?", "？")) or re.search(
@@ -575,9 +569,9 @@ class SelfhoodService:
         moment = self._now(now)
         if origin not in {"seed", "model", "user"}:
             return None
-        clean_title = _clean(title)
-        clean_description = _clean(description)
-        clean_why = _clean(why)
+        clean_title = clean_text(title)
+        clean_description = clean_text(description)
+        clean_why = clean_text(why)
         if not 2 <= len(clean_title) <= 28:
             return None
         if not 6 <= len(clean_description) <= 120:
@@ -586,7 +580,7 @@ class SelfhoodService:
             return None
         if isinstance(milestones, (str, bytes)) or not isinstance(milestones, Sequence):
             return None
-        items = tuple(_clean(item) for item in milestones)
+        items = tuple(clean_text(item) for item in milestones)
         if not 2 <= len(items) <= 5:
             return None
         if any(not 2 <= len(item) <= 40 for item in items) or len(set(items)) != len(items):
@@ -632,7 +626,7 @@ class SelfhoodService:
         now: datetime | None = None,
     ) -> SelfBelief | None:
         moment = self._now(now)
-        cleaned = _clean(statement)
+        cleaned = clean_text(statement)
         if not isinstance(axis, str) or axis not in TRAIT_AXES:
             return None
         if not 6 <= len(cleaned) <= 80 or not cleaned.startswith("我"):
@@ -684,7 +678,7 @@ class SelfhoodService:
         now: datetime | None = None,
     ) -> CuriosityQuestion | None:
         moment = self._now(now)
-        cleaned = _clean(question)
+        cleaned = clean_text(question)
         if not 6 <= len(cleaned) <= 56:
             return None
         lowered = cleaned.casefold()
@@ -761,7 +755,7 @@ class SelfhoodService:
             question_text = str(getattr(query_or_question, "text") or "")
             topic = str(getattr(query_or_question, "topic") or "")
         else:
-            question_text = _clean(query_or_question)
+            question_text = clean_text(query_or_question)
             topic = ""
         try:
             found = self._repo.find_open_curiosity(question_text, topic)
@@ -841,19 +835,19 @@ class SelfhoodService:
         if self._operational is None:
             return {}
         summary: dict[str, Any] = {}
-        thought = _clean(getattr(result, "thought", None))
+        thought = clean_text(getattr(result, "thought", None))
         if 4 <= len(thought) <= 120:
             self._operational = replace(self._operational, last_thought=thought)
             self._dirty = True
             summary["thought"] = thought
-        open_question = _clean(getattr(result, "open_question", None))
+        open_question = clean_text(getattr(result, "open_question", None))
         if 4 <= len(open_question) <= 120:
             self._operational = replace(
                 self._operational, open_question=open_question
             )
             self._dirty = True
             summary["open_question"] = open_question
-        mood_note = _clean(getattr(result, "mood_note", None))
+        mood_note = clean_text(getattr(result, "mood_note", None))
         if len(mood_note) > 24:
             mood_note = ""
         if thought:

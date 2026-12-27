@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 
+from project_pet.domain.validation import as_utc
 from project_pet.domain.models import InternalState
 
 TRAIT_AXES: tuple[str, ...] = (
@@ -27,12 +28,6 @@ AXIS_LABELS: dict[str, str] = {
 _PROJECT_STATUSES = frozenset({"active", "paused", "completed", "abandoned"})
 _BELIEF_STATUSES = frozenset({"active", "retired"})
 _QUESTION_STATUSES = frozenset({"open", "exploring", "answered", "retired"})
-
-
-def _aware(value: datetime, label: str) -> datetime:
-    if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError(f"{label} 必须是带时区的时间")
-    return value.astimezone(timezone.utc)
 
 
 def _clip(text: str, limit: int) -> str:
@@ -67,7 +62,7 @@ class CoreAffect:
                 raise ValueError(f"{label} 必须在 {low:g} 到 {high:g} 之间")
         if not isinstance(self.label, str) or not self.label.strip():
             raise ValueError("情绪标签不能为空")
-        _aware(self.updated_at, "情绪时间")
+        as_utc(self.updated_at, "情绪时间")
 
     def summary_line(self) -> str:
         return (
@@ -131,9 +126,9 @@ class SelfOperational:
         ):
             if value is not None and not isinstance(value, str):
                 raise TypeError(f"{label} 必须是字符串或 None")
-        _aware(self.updated_at, "自我状态更新时间")
+        as_utc(self.updated_at, "自我状态更新时间")
         if self.last_solitude_at is not None:
-            _aware(self.last_solitude_at, "独处时间")
+            as_utc(self.last_solitude_at, "独处时间")
 
 
 @dataclass(frozen=True)
@@ -176,10 +171,10 @@ class CoreProject:
             raise ValueError("项目优先级必须在 0 到 1 之间")
         if self.origin not in {"seed", "model", "user"}:
             raise ValueError("未知的项目来源")
-        _aware(self.created_at, "项目创建时间")
-        _aware(self.updated_at, "项目更新时间")
+        as_utc(self.created_at, "项目创建时间")
+        as_utc(self.updated_at, "项目更新时间")
         if self.completed_at is not None:
-            _aware(self.completed_at, "项目完成时间")
+            as_utc(self.completed_at, "项目完成时间")
         if (self.status == "completed") != (self.completed_at is not None):
             raise ValueError("项目完成时间与状态不一致")
 
@@ -227,8 +222,8 @@ class SelfBelief:
             raise ValueError("证据数必须是正整数")
         if self.status not in _BELIEF_STATUSES:
             raise ValueError("未知的信念状态")
-        _aware(self.created_at, "信念创建时间")
-        _aware(self.updated_at, "信念更新时间")
+        as_utc(self.created_at, "信念创建时间")
+        as_utc(self.updated_at, "信念更新时间")
 
     def line(self) -> str:
         return f"{self.statement}（{AXIS_LABELS[self.axis]}，信心 {round(self.confidence * 100)}%，证据 {self.evidence_count} 次）"
@@ -257,8 +252,8 @@ class LifeChapter:
             raise ValueError("章节摘要必须是 1 到 400 个字符")
         if not isinstance(self.citations, tuple) or any(isinstance(item, bool) or not isinstance(item, int) or item <= 0 for item in self.citations):
             raise ValueError("章节引用必须是正整数元组")
-        _aware(self.created_at, "章节创建时间")
-        _aware(self.updated_at, "章节更新时间")
+        as_utc(self.created_at, "章节创建时间")
+        as_utc(self.updated_at, "章节更新时间")
 
 
 @dataclass(frozen=True)
@@ -284,9 +279,9 @@ class CuriosityQuestion:
             raise ValueError("未知的问题状态")
         if not isinstance(self.source, str) or not self.source.strip():
             raise ValueError("问题来源不能为空")
-        _aware(self.created_at, "问题创建时间")
+        as_utc(self.created_at, "问题创建时间")
         if self.explored_at is not None:
-            _aware(self.explored_at, "问题探索时间")
+            as_utc(self.explored_at, "问题探索时间")
 
 
 @dataclass(frozen=True)
@@ -306,7 +301,7 @@ class LifeContext:
     persona_card: str | None = None
 
     def __post_init__(self) -> None:
-        _aware(self.captured_at, "生命上下文时间")
+        as_utc(self.captured_at, "生命上下文时间")
 
     def prompt_block(self) -> str:
         state = self.state

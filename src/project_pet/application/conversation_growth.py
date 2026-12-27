@@ -7,12 +7,13 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+from project_pet.text import contains_keyword
 
 _WINDOW_DAYS = 14
 _MAX_MESSAGES = 120
@@ -107,12 +108,6 @@ class ConversationGrowth:
         return ""
 
 
-def _matches_keyword(text: str, keyword: str) -> bool:
-    if keyword.isascii():
-        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])", text) is not None
-    return keyword in text
-
-
 def _role_value(message: Any) -> str:
     return str(getattr(getattr(message, "role", None), "value", getattr(message, "role", ""))).lower()
 
@@ -183,7 +178,7 @@ def analyze_conversations(
         normalized = content.casefold()
         matched: list[_TopicRule] = []
         for rule in _TOPIC_RULES:
-            if not any(_matches_keyword(normalized, keyword.casefold()) for keyword in rule.keywords):
+            if not any(contains_keyword(normalized, keyword.casefold()) for keyword in rule.keywords):
                 continue
             matched.append(rule)
             topic_counts[rule.name] += 1

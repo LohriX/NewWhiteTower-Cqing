@@ -9,12 +9,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import random
-import re
 from dataclasses import dataclass
 
 from project_pet.domain.models import Activity, InternalState, Mood
 from project_pet.environment.article import ArticleClient, ArticlePage, validate_article_link
 from project_pet.environment.web import FeedItem, WebFetchError
+from project_pet.text import contains_keyword
 
 logger = logging.getLogger(__name__)
 
@@ -90,18 +90,12 @@ class InterestRead:
         return self.article is not None
 
 
-def _matches_keyword(text: str, keyword: str) -> bool:
-    if keyword.isascii():
-        return re.search(rf"(?<![a-z0-9]){re.escape(keyword)}(?![a-z0-9])", text) is not None
-    return keyword in text
-
-
 def _matched_categories(text: str) -> tuple[str, ...]:
     normalized = text.casefold()
     return tuple(
         category
         for category, keywords in _CATEGORY_KEYWORDS.items()
-        if any(_matches_keyword(normalized, keyword.casefold()) for keyword in keywords)
+        if any(contains_keyword(normalized, keyword.casefold()) for keyword in keywords)
     )
 
 

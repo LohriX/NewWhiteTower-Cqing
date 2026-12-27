@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -24,6 +23,8 @@ from .common import (
     _clear_layout,
     _label,
     _local_datetime,
+    _pill,
+    _plain,
     prepare_scroll_page,
 )
 
@@ -35,25 +36,6 @@ _STATUS_COLORS: dict[ProposalStatus, tuple[str, str]] = {
     ProposalStatus.FAILED: (_RED, "#FDF1F1"),
     ProposalStatus.REVERTED: (_PURPLE, "#F3F0FF"),
 }
-
-
-def _plain(text: str, role: str = "body", *, wrap: bool = False) -> QLabel:
-    widget = _label("", role, wrap=wrap)
-    widget.setTextFormat(Qt.TextFormat.PlainText)
-    widget.setText(text)
-    widget.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-    return widget
-
-
-def _pill(text: str, *, foreground: str, background: str) -> QLabel:
-    widget = _label(text, "pill")
-    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    widget.setStyleSheet(
-        f"color: {foreground}; background-color: {background}; "
-        "border: 1px solid #E3E8EF; border-radius: 8px; "
-        "padding: 2px 8px; font-size: 11px; font-weight: 500;"
-    )
-    return widget
 
 
 class SelfDevPage(QWidget):
